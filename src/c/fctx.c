@@ -194,20 +194,50 @@ static void plot_circle_bw(FContext* fctx, const FPoint* fc, fixed_t fr) {
     }
 }
 
+// Writes color to screen columns x0..x1 of a frame buffer row.
+static void fill_span_bw(uint8_t* row, int16_t x0, int16_t x1, uint8_t color) {
+#ifdef PBL_COLOR
+    memset(row + x0, color, x1 - x0 + 1);
+#else
+    // 1 bit per pixel, pixel x at bit x % 8. color is a pattern byte.
+    int16_t b0 = x0 >> 3;
+    int16_t b1 = x1 >> 3;
+    uint8_t m0 = (uint8_t)(0xFF << (x0 & 7));
+    uint8_t m1 = (uint8_t)(0xFF >> (7 - (x1 & 7)));
+    if (b0 == b1) {
+        m0 &= m1;
+        row[b0] = (row[b0] & ~m0) | (color & m0);
+        return;
+    }
+    row[b0] = (row[b0] & ~m0) | (color & m0);
+    memset(row + b0 + 1, color, b1 - b0 - 1);
+    row[b1] = (row[b1] & ~m1) | (color & m1);
+#endif
+}
+
 static void end_fill_bw(FContext* fctx) {
 
-    uint8_t color;
+    // Pattern bytes for even and odd screen rows.
+    uint8_t even, odd;
 #ifdef PBL_COLOR
-    color = fctx->fill_color.argb;
+    even = odd = fctx->fill_color.argb;
 #else
-    uint8_t gray = 0;
-    if (gcolor_equal(fctx->fill_color, GColorWhite)) {
-        color = 0xff;
-    } else if (gcolor_equal(fctx->fill_color, GColorBlack)) {
-        color = 0x00;
+    // Nested 2x2 patterns: 25 % white is a subset of 50 %, which is a
+    // subset of 75 %, so neighboring gray fills line up.
+    GColor c = fctx->fill_color;
+    if (gcolor_equal(c, GColorWhite)) {
+        even = odd = 0xFF;
+    } else if (gcolor_equal(c, GColorBlack)) {
+        even = odd = 0x00;
+    } else if (gcolor_equal(c, GColorLightGray)) {
+        even = 0xFF; // 75 % white
+        odd = 0x55;
+    } else if (gcolor_equal(c, GColorDarkGray)) {
+        even = 0x00; // 25 % white
+        odd = 0x55;
     } else {
-        gray = 0b01010101;
-        color = gray;
+        even = 0xAA; // 50 % checkerboard, any other color
+        odd = 0x55;
     }
 #endif
 
@@ -228,37 +258,56 @@ static void end_fill_bw(FContext* fctx) {
 
     for (int16_t row = rowMin; row <= rowMax; ++row) {
         int16_t sy = row + oy;
-#ifdef PBL_BW
-        if (gray) {
-            color = (sy & 1) ? gray : ~gray;
-        }
-#endif
+        uint8_t color = (sy & 1) ? odd : even;
         GBitmapDataRowInfo fbRow = gbitmap_get_data_row_info(fb, sy);
         // The on-screen columns of this row, in buffer coordinates.
-        int16_t spanMin = fbRow.min_x - ox;
-        int16_t spanMax = fbRow.max_x - ox;
+        int16_t spanMin = max32(fbRow.min_x - ox, colMin);
+        int16_t spanMax = min32(fbRow.max_x - ox, colMax);
         uint8_t* src = flags + row * stride;
+
+        // Each flag toggles inside/outside; fill from an "in" flag up to the
+        // column before the next one. Whole zero bytes are skipped.
         bool inside = false;
-        int16_t col;
-        for (col = colMin; col <= colMax; ++col) {
-            uint8_t mask = 1 << (col % 8);
-            if (src[col / 8] & mask) {
-                inside = !inside;
-                src[col / 8] &= ~mask;
+        int16_t start = 0;
+        for (int16_t b = colMin >> 3; b <= colMax >> 3; ++b) {
+            uint8_t bits = src[b];
+            if (!bits) {
+                continue;
             }
-            if (inside && col >= spanMin && col <= spanMax) {
-                int16_t sx = col + ox;
-#ifdef PBL_COLOR
-                fbRow.data[sx] = color;
-#else
-                uint8_t m = 1 << (sx % 8);
-                fbRow.data[sx / 8] = (color & m) | (fbRow.data[sx / 8] & ~m);
-#endif
+            int16_t base = b << 3;
+            // Only the columns of the extent count.
+            if (base < colMin) {
+                bits &= (uint8_t)(0xFF << (colMin - base));
+            }
+            if (base + 7 > colMax) {
+                bits &= (uint8_t)(0xFF >> (base + 7 - colMax));
+            }
+            src[b] &= ~bits;
+            while (bits) {
+                int16_t col = base + __builtin_ctz(bits);
+                bits &= bits - 1;
+                if (inside) {
+                    int16_t x0 = max32(start, spanMin), x1 = min32(col - 1, spanMax);
+                    if (x0 <= x1) {
+                        fill_span_bw(fbRow.data, x0 + ox, x1 + ox, color);
+                    }
+                } else {
+                    start = col;
+                }
+                inside = !inside;
             }
         }
-        // An edge just right of the extent leaves its flag here: clear it.
-        if (col < size.w) {
-            src[col / 8] &= ~(1 << (col % 8));
+        if (inside) {
+            int16_t x0 = max32(start, spanMin), x1 = spanMax;
+            if (x0 <= x1) {
+                fill_span_bw(fbRow.data, x0 + ox, x1 + ox, color);
+            }
+        }
+        // An edge just right of the extent (or clamped into column 0 by a
+        // shape left of the buffer) leaves its flag here: clear it.
+        int16_t after = max32(colMax + 1, colMin);
+        if (after < size.w) {
+            src[after >> 3] &= ~(1 << (after & 7));
         }
     }
 
@@ -300,13 +349,33 @@ static const int32_t k_sampling_offsets[SUBPIXEL_COUNT] = {
 
 static bool s_aa_enabled = true;
 
+// The flag buffer, read once per edge or fill rather than per sub-pixel:
+// the gbitmap getters are firmware calls on the watch.
+typedef struct {
+    GBitmap* bitmap;
+    uint8_t* data;
+    uint16_t stride;
+    int16_t w;
+    int16_t h;
+} FlagRows;
+
+static inline FlagRows flag_rows_aa(FContext* fctx) {
+    return (FlagRows){
+        fctx->flag_buffer,
+        gbitmap_get_data(fctx->flag_buffer),
+        gbitmap_get_bytes_per_row(fctx->flag_buffer),
+        fctx->flag_bounds.size.w,
+        fctx->flag_bounds.size.h,
+    };
+}
+
 #ifndef FCTX_AA_8X8
 // Flags live in a 1 bit bitmap 4x as wide as the buffer: pixel x is the
 // nibble at bit 4x.
-static inline void flag_row_aa(FContext* fctx, int32_t y, uint8_t** data, int16_t* min_x, int16_t* max_x) {
-    *data = gbitmap_get_data(fctx->flag_buffer) + y * gbitmap_get_bytes_per_row(fctx->flag_buffer);
+static inline void flag_row_aa(const FlagRows* f, int32_t y, uint8_t** data, int16_t* min_x, int16_t* max_x) {
+    *data = f->data + y * f->stride;
     *min_x = 0;
-    *max_x = fctx->flag_bounds.size.w - 1;
+    *max_x = f->w - 1;
 }
 static inline void toggle_flag_aa(uint8_t* data, int32_t x, int32_t ySub) {
     data[x >> 1] ^= (1 << ySub) << ((x & 1) * 4);
@@ -318,8 +387,9 @@ static inline uint8_t take_flags_aa(uint8_t* data, int32_t x) {
     return v;
 }
 #else
-static inline void flag_row_aa(FContext* fctx, int32_t y, uint8_t** data, int16_t* min_x, int16_t* max_x) {
-    GBitmapDataRowInfo row = gbitmap_get_data_row_info(fctx->flag_buffer, y);
+// ponytail: a call per sub-pixel, for circular rows; 8x8 is the opt-in mode.
+static inline void flag_row_aa(const FlagRows* f, int32_t y, uint8_t** data, int16_t* min_x, int16_t* max_x) {
+    GBitmapDataRowInfo row = gbitmap_get_data_row_info(f->bitmap, y);
     *data = row.data;
     *min_x = row.min_x;
     *max_x = row.max_x;
@@ -336,19 +406,19 @@ static inline uint8_t take_flags_aa(uint8_t* data, int32_t x) {
 
 // Toggles the flag for sub-pixel (x, y). Flags left of the row land on its
 // first pixel.
-static inline void plot_subpixel_aa(FContext* fctx, int32_t x, int32_t y) {
+static inline void plot_subpixel_aa(const FlagRows* f, int32_t x, int32_t y) {
     if (y < 0) {
         return;
     }
     int32_t pixelY = y >> SUBPIXEL_SHIFT;
-    if (pixelY >= fctx->flag_bounds.size.h) {
+    if (pixelY >= f->h) {
         return;
     }
     int32_t ySub = y & (SUBPIXEL_COUNT - 1);
     int32_t pixelX = (x + k_sampling_offsets[ySub]) >> SUBPIXEL_SHIFT;
     uint8_t* data;
     int16_t min_x, max_x;
-    flag_row_aa(fctx, pixelY, &data, &min_x, &max_x);
+    flag_row_aa(f, pixelY, &data, &min_x, &max_x);
     if (pixelX < min_x) {
         pixelX = min_x;
     }
@@ -362,9 +432,10 @@ static void plot_edge_aa(FContext* fctx, const FPoint* a, const FPoint* b) {
     if (!edge_begin(&edge, a, b, FIXED_POINT_SCALE_AA)) {
         return;
     }
-    int32_t end_y = fctx->flag_bounds.size.h * SUBPIXEL_COUNT;
+    FlagRows f = flag_rows_aa(fctx);
+    int32_t end_y = f.h * SUBPIXEL_COUNT;
     while (edge.height > 0 && edge.y < end_y) {
-        plot_subpixel_aa(fctx, edge.x, edge.y);
+        plot_subpixel_aa(&f, edge.x, edge.y);
         edge_step(&edge);
     }
 }
@@ -377,31 +448,90 @@ static void plot_circle_aa(FContext* fctx, const FPoint* c, fixed_t r) {
     r = r >> FIXED_POINT_SHIFT_AA;
     fixed_t cx = c->x >> FIXED_POINT_SHIFT_AA;
     fixed_t cy = c->y >> FIXED_POINT_SHIFT_AA;
+    FlagRows f = flag_rows_aa(fctx);
 
     fixed_t m = r - 1;
     fixed_t n = 0;
     fixed_t E = 1 - 2*r;
     while (m >= n) {
 
-        plot_subpixel_aa(fctx, cx-m-1, cy+n);
-        plot_subpixel_aa(fctx, cx+m+1, cy+n);
-        plot_subpixel_aa(fctx, cx-m-1, cy-n-1);
-        plot_subpixel_aa(fctx, cx+m+1, cy-n-1);
+        plot_subpixel_aa(&f, cx-m-1, cy+n);
+        plot_subpixel_aa(&f, cx+m+1, cy+n);
+        plot_subpixel_aa(&f, cx-m-1, cy-n-1);
+        plot_subpixel_aa(&f, cx+m+1, cy-n-1);
 
         E += 4*n + 4;
         if (E > 0) {
             /* See plot_circle_bw. */
             if (m != n) {
-                plot_subpixel_aa(fctx, cx-n-1, cy+m);
-                plot_subpixel_aa(fctx, cx+n+1, cy+m);
-                plot_subpixel_aa(fctx, cx-n-1, cy-m-1);
-                plot_subpixel_aa(fctx, cx+n+1, cy-m-1);
+                plot_subpixel_aa(&f, cx-n-1, cy+m);
+                plot_subpixel_aa(&f, cx+n+1, cy+m);
+                plot_subpixel_aa(&f, cx-n-1, cy-m-1);
+                plot_subpixel_aa(&f, cx+n+1, cy-m-1);
             }
 
             E += -4*m;
             --m;
         }
         ++n;
+    }
+}
+
+// The first column in col..last with flags, or last + 1.
+static inline int16_t next_flag_aa(const uint8_t* data, int16_t col, int16_t last) {
+#ifndef FCTX_AA_8X8
+    // Two pixels per byte: col even in the low nibble, odd in the high one.
+    if (col & 1) {
+        if (data[col >> 1] & 0xF0) {
+            return col;
+        }
+        ++col;
+    }
+    while (col <= last && (col & 7) && data[col >> 1] == 0) {
+        col += 2;
+    }
+    if (col <= last && !(col & 7)) {
+        // A word of flags is 8 pixels: skip empty ones whole.
+        uint32_t word;
+        while (col + 7 <= last && (memcpy(&word, data + (col >> 1), 4), word == 0)) {
+            col += 8;
+        }
+        while (col <= last && data[col >> 1] == 0) {
+            col += 2;
+        }
+    }
+    if (col <= last && !(data[col >> 1] & 0x0F)) {
+        ++col;
+    }
+    return min32(col, last + 1);
+#else
+    uint32_t word;
+    while (col + 3 <= last && (memcpy(&word, data + col, 4), word == 0)) {
+        col += 4;
+    }
+    while (col <= last && data[col] == 0) {
+        ++col;
+    }
+    return col;
+#endif
+}
+
+// Covers dest[x0..x1] with the fill color at a / SUBPIXEL_COUNT opacity.
+static void blend_span_aa(uint8_t* dest, int16_t x0, int16_t x1, GColor8 s, int32_t a) {
+    if (a >= SUBPIXEL_COUNT) {
+        uint8_t c = s.argb & 0x3F;
+        for (int16_t x = x0; x <= x1; ++x) {
+            dest[x] = (dest[x] & 0xC0) | c;
+        }
+    } else if (a > 0) {
+        GColor8 d;
+        for (int16_t x = x0; x <= x1; ++x) {
+            d.argb = dest[x];
+            d.r = (s.r*a + d.r*(SUBPIXEL_COUNT - a) + SUBPIXEL_COUNT / 2) / SUBPIXEL_COUNT;
+            d.g = (s.g*a + d.g*(SUBPIXEL_COUNT - a) + SUBPIXEL_COUNT / 2) / SUBPIXEL_COUNT;
+            d.b = (s.b*a + d.b*(SUBPIXEL_COUNT - a) + SUBPIXEL_COUNT / 2) / SUBPIXEL_COUNT;
+            dest[x] = d.argb;
+        }
     }
 }
 
@@ -420,14 +550,14 @@ static void end_fill_aa(FContext* fctx) {
         return;
     }
 
-    GColor8 d;
+    FlagRows flags = flag_rows_aa(fctx);
     GColor8 s = fctx->fill_color;
     int32_t bias = fctx->color_bias * SUBPIXEL_COUNT / 8;
     for (int16_t row = rowMin; row <= rowMax; ++row) {
         GBitmapDataRowInfo fbRow = gbitmap_get_data_row_info(fb, row + oy);
         uint8_t* src;
         int16_t flagMin, flagMax;
-        flag_row_aa(fctx, row, &src, &flagMin, &flagMax);
+        flag_row_aa(&flags, row, &src, &flagMin, &flagMax);
         // Scan every flag of the extent; write only the on-screen columns.
         int16_t first = max32(colMin, flagMin);
         int16_t last = min32(colMax, flagMax);
@@ -435,23 +565,25 @@ static void end_fill_aa(FContext* fctx) {
         int16_t spanMax = fbRow.max_x - ox;
         uint8_t* dest = fbRow.data + ox;
 
+        // mask: the sub-pixel rows inside the shape at col. It changes only
+        // where there are flags, so runs without flags are written at once.
         uint8_t mask = 0;
-        int16_t col;
-        for (col = first; col <= last; ++col) {
-            mask ^= take_flags_aa(src, col);
-            if (col < spanMin || col > spanMax) {
-                continue;
+        int16_t col = first;
+        while (col <= last) {
+            int16_t next = next_flag_aa(src, col, last);
+            int16_t end = next - 1;
+            if (next == col) {
+                mask ^= take_flags_aa(src, col);
+                end = col;
             }
-            int32_t a = __builtin_popcount(mask) + bias;
-            if (a >= SUBPIXEL_COUNT) {
-                dest[col] = (dest[col] & 0xC0) | (s.argb & 0x3F);
-            } else if (a > 0) {
-                d.argb = dest[col];
-                d.r = (s.r*a + d.r*(SUBPIXEL_COUNT - a) + SUBPIXEL_COUNT / 2) / SUBPIXEL_COUNT;
-                d.g = (s.g*a + d.g*(SUBPIXEL_COUNT - a) + SUBPIXEL_COUNT / 2) / SUBPIXEL_COUNT;
-                d.b = (s.b*a + d.b*(SUBPIXEL_COUNT - a) + SUBPIXEL_COUNT / 2) / SUBPIXEL_COUNT;
-                dest[col] = d.argb;
+            // No coverage: outside the shape, whatever the bias.
+            if (mask) {
+                int16_t x0 = max32(col, spanMin), x1 = min32(end, spanMax);
+                if (x0 <= x1) {
+                    blend_span_aa(dest, x0, x1, s, __builtin_popcount(mask) + bias);
+                }
             }
+            col = end + 1;
         }
         // An edge just right of the extent leaves its flag here: clear it.
         if (col <= flagMax) {
@@ -821,6 +953,189 @@ void fctx_draw_path(FContext* fctx, FPoint* points, uint32_t num_points) {
     }
 }
 
+// --------------------------------------------------------------------------
+// Shapes: lines, arcs, rounded rectangles. Each is one closed outline added
+// to the current fill, in path coordinates, transformed like fctx_draw_path.
+// --------------------------------------------------------------------------
+
+static uint32_t isqrt64(uint64_t v) {
+    uint64_t r = 0, bit = (uint64_t)1 << 62;
+    while (bit > v) bit >>= 2;
+    while (bit) {
+        if (v >= r + bit) {
+            v -= r + bit;
+            r = (r >> 1) + bit;
+        } else {
+            r >>= 1;
+        }
+        bit >>= 2;
+    }
+    return (uint32_t)r;
+}
+
+// Builds a closed outline point by point, plotting its edges as it goes:
+// no buffer, whatever the number of points.
+typedef struct {
+    FContext* fctx;
+    FPoint first;
+    FPoint prev;
+    bool started;
+} Outline;
+
+static void outline_add(Outline* o, FPoint p) {
+    FPoint t;
+    fctx_transform_points(o->fctx, 1, &p, &t, FPointZero);
+    if (o->started) {
+        fctx_plot_edge(o->fctx, &o->prev, &t);
+    } else {
+        o->first = t;
+        o->started = true;
+    }
+    o->prev = t;
+}
+
+static void outline_close(Outline* o) {
+    if (o->started) {
+        fctx_plot_edge(o->fctx, &o->prev, &o->first);
+        o->started = false;
+    }
+}
+
+// Chords for an arc of radius r (path units) spanning `span` (trig angle),
+// each within about 1/8 pixel of the circle on screen: span (radians) times
+// sqrt(radius in pixels).
+static int32_t arc_segments(FContext* fctx, fixed_t r, int32_t span) {
+    int64_t sx = (int64_t)r * abs(fctx->transform_scale_to.x) / abs(fctx->transform_scale_from.x);
+    int64_t sy = (int64_t)r * abs(fctx->transform_scale_to.y) / abs(fctx->transform_scale_from.y);
+    uint32_t root = isqrt64(sx > sy ? sx : sy); // sqrt(r16) = 4 sqrt(px)
+    int64_t n = (int64_t)span * 6283 * root / ((int64_t)TRIG_MAX_ANGLE * 1000 * 4) + 1;
+    // ponytail: at most 128 chords per arc; past r = 400 px they exceed 1/8 px.
+    return n < 1 ? 1 : (n > 128 ? 128 : (int32_t)n);
+}
+
+// Point at angle a (0 at 12 o'clock, clockwise on screen) on a circle.
+static inline FPoint on_circle(FPoint c, fixed_t r, int32_t a) {
+    return FPoint(c.x + (fixed_t)((int64_t)sin_lookup(a) * r / TRIG_MAX_RATIO),
+                  c.y - (fixed_t)((int64_t)cos_lookup(a) * r / TRIG_MAX_RATIO));
+}
+
+// Adds the points of an arc from a0 to a1, both ends included.
+static void outline_arc(Outline* o, FPoint c, fixed_t r, int32_t a0, int32_t a1) {
+    int32_t n = arc_segments(o->fctx, r, abs(a1 - a0));
+    for (int32_t i = 0; i <= n; ++i) {
+        outline_add(o, on_circle(c, r, a0 + (int32_t)((int64_t)(a1 - a0) * i / n)));
+    }
+}
+
+void fctx_draw_line(FContext* fctx, FPoint a, FPoint b, fixed_t width, FCap cap) {
+    fixed_t h = width / 2;
+    if (h <= 0) {
+        return;
+    }
+    int64_t dx = b.x - a.x, dy = b.y - a.y;
+    uint32_t len = isqrt64(dx * dx + dy * dy);
+    Outline o = { .fctx = fctx };
+    if (len == 0) {
+        // A dot: round and square caps still show.
+        if (cap == FCapRound) {
+            outline_arc(&o, a, h, 0, TRIG_MAX_ANGLE);
+        } else if (cap == FCapSquare) {
+            outline_add(&o, FPoint(a.x - h, a.y - h));
+            outline_add(&o, FPoint(a.x + h, a.y - h));
+            outline_add(&o, FPoint(a.x + h, a.y + h));
+            outline_add(&o, FPoint(a.x - h, a.y + h));
+        }
+        outline_close(&o);
+        return;
+    }
+    // u: along the line, n: across it, both half the width long.
+    FPoint u = FPoint((fixed_t)(dx * h / len), (fixed_t)(dy * h / len));
+    FPoint n = FPoint(-u.y, u.x);
+    if (cap == FCapSquare) {
+        a = FPoint(a.x - u.x, a.y - u.y);
+        b = FPoint(b.x + u.x, b.y + u.y);
+    }
+    outline_add(&o, FPoint(a.x + n.x, a.y + n.y));
+    outline_add(&o, FPoint(b.x + n.x, b.y + n.y));
+    if (cap == FCapRound) {
+        // Half circles around b (through b + u) and a (through a - u).
+        int32_t k = arc_segments(fctx, h, TRIG_MAX_ANGLE / 2);
+        for (int32_t i = 1; i < k; ++i) {
+            int32_t t = TRIG_MAX_ANGLE / 2 * i / k;
+            int64_t c = cos_lookup(t), s = sin_lookup(t);
+            outline_add(&o, FPoint(b.x + (fixed_t)((n.x * c + u.x * s) / TRIG_MAX_RATIO),
+                                   b.y + (fixed_t)((n.y * c + u.y * s) / TRIG_MAX_RATIO)));
+        }
+        outline_add(&o, FPoint(b.x - n.x, b.y - n.y));
+        outline_add(&o, FPoint(a.x - n.x, a.y - n.y));
+        for (int32_t i = 1; i < k; ++i) {
+            int32_t t = TRIG_MAX_ANGLE / 2 * i / k;
+            int64_t c = cos_lookup(t), s = sin_lookup(t);
+            outline_add(&o, FPoint(a.x - (fixed_t)((n.x * c + u.x * s) / TRIG_MAX_RATIO),
+                                   a.y - (fixed_t)((n.y * c + u.y * s) / TRIG_MAX_RATIO)));
+        }
+    } else {
+        outline_add(&o, FPoint(b.x - n.x, b.y - n.y));
+        outline_add(&o, FPoint(a.x - n.x, a.y - n.y));
+    }
+    outline_close(&o);
+}
+
+void fctx_draw_arc(FContext* fctx, FPoint center, fixed_t r_inner, fixed_t r_outer,
+                   int32_t angle_start, int32_t angle_end) {
+    // Clockwise from start to end: an end before the start wraps past 12
+    // o'clock.
+    while (angle_end < angle_start) {
+        angle_end += TRIG_MAX_ANGLE;
+    }
+    if (r_inner > r_outer) {
+        fixed_t t = r_inner;
+        r_inner = r_outer;
+        r_outer = t;
+    }
+    if (r_outer <= 0 || angle_end == angle_start) {
+        return;
+    }
+    Outline o = { .fctx = fctx };
+    if (angle_end - angle_start >= TRIG_MAX_ANGLE) {
+        // Full circle, or ring: the even-odd fill makes the inner circle a hole.
+        outline_arc(&o, center, r_outer, 0, TRIG_MAX_ANGLE);
+        outline_close(&o);
+        if (r_inner > 0) {
+            outline_arc(&o, center, r_inner, 0, TRIG_MAX_ANGLE);
+            outline_close(&o);
+        }
+        return;
+    }
+    outline_arc(&o, center, r_outer, angle_start, angle_end);
+    if (r_inner > 0) {
+        outline_arc(&o, center, r_inner, angle_end, angle_start);
+    } else {
+        outline_add(&o, center);
+    }
+    outline_close(&o);
+}
+
+void fctx_draw_round_rect(FContext* fctx, FRect rect, fixed_t radius) {
+    fixed_t x0 = rect.origin.x, y0 = rect.origin.y;
+    fixed_t x1 = x0 + rect.size.w, y1 = y0 + rect.size.h;
+    fixed_t r = min32(radius, min32(abs(rect.size.w), abs(rect.size.h)) / 2);
+    Outline o = { .fctx = fctx };
+    if (r <= 0) {
+        outline_add(&o, FPoint(x0, y0));
+        outline_add(&o, FPoint(x1, y0));
+        outline_add(&o, FPoint(x1, y1));
+        outline_add(&o, FPoint(x0, y1));
+    } else {
+        int32_t q = TRIG_MAX_ANGLE / 4;
+        outline_arc(&o, FPoint(x1 - r, y0 + r), r, 0, q);         // top right
+        outline_arc(&o, FPoint(x1 - r, y1 - r), r, q, 2 * q);     // bottom right
+        outline_arc(&o, FPoint(x0 + r, y1 - r), r, 2 * q, 3 * q); // bottom left
+        outline_arc(&o, FPoint(x0 + r, y0 + r), r, 3 * q, 4 * q); // top left
+    }
+    outline_close(&o);
+}
+
 void fctx_draw_commands(FContext* fctx, FPoint advance, void* path_data, uint16_t length) {
 
     fctx_draw_cmd_func func;
@@ -951,6 +1266,9 @@ void fctx_draw_commands(FContext* fctx, FPoint advance, void* path_data, uint16_
 // --------------------------------------------------------------------------
 
 void fctx_set_text_em_height(FContext* fctx, FFont* font, int16_t pixels) {
+    if (!font) {
+        return;
+    }
     fctx->transform_scale_from.x = FIXED_TO_INT(font->units_per_em);
     fctx->transform_scale_from.y = -fctx->transform_scale_from.x;
     fctx->transform_scale_to.x = pixels;
@@ -958,66 +1276,108 @@ void fctx_set_text_em_height(FContext* fctx, FFont* font, int16_t pixels) {
 }
 
 void fctx_set_text_cap_height(FContext* fctx, FFont* font, int16_t pixels) {
+    if (!font) {
+        return;
+    }
     fctx->transform_scale_from.x = FIXED_TO_INT(font->cap_height);
     fctx->transform_scale_from.y = -fctx->transform_scale_from.x;
     fctx->transform_scale_to.x = pixels;
     fctx->transform_scale_to.y = pixels;
 }
 
-// Width of text in font units (unscaled).
-static fixed_t string_advance(const char* text, FFont* font) {
+void fctx_set_text_letter_spacing(FContext* fctx, fixed_t pixels) {
+    fctx->text_letter_spacing = pixels;
+}
+
+// The letter spacing in font units, for the current text size.
+static fixed_t spacing_units(FContext* fctx) {
+    if (!fctx->text_letter_spacing || !fctx->transform_scale_to.x) {
+        return 0;
+    }
+    return (int64_t)fctx->text_letter_spacing * fctx->transform_scale_from.x / fctx->transform_scale_to.x;
+}
+
+// Walks one line of text, up to a '\n' or the end: returns its width in font
+// units (kerning and letter spacing included) and, when draw is set, draws it
+// at advance. *next is the start of the next line, or NULL after the last.
+static fixed_t text_line(FContext* fctx, const char* text, FFont* font, fixed_t spacing,
+                         bool draw, FPoint advance, const char** next) {
     uint16_t code_point;
     uint16_t decode_state = 0;
-    fixed_t width = 0;
-    for (const char* p = text; *p; ++p) {
+    FGlyph* prev = NULL;
+    fixed_t x = 0;
+    const char* p;
+    for (p = text; *p && *p != '\n'; ++p) {
         if (0 == utf8_decode_byte(*p, &decode_state, &code_point)) {
             FGlyph* glyph = ffont_glyph_info(font, code_point);
             if (glyph) {
-                width += glyph->horiz_adv_x;
+                if (prev) {
+                    x += ffont_kerning(font, prev, glyph) + spacing;
+                }
+                prev = glyph;
+                if (draw) {
+                    void* path_data = ffont_glyph_outline(font, glyph);
+                    if (path_data) {
+                        fctx_draw_commands(fctx, FPoint(advance.x + x, advance.y), path_data, glyph->path_data_length);
+                    }
+                }
+                x += glyph->horiz_adv_x;
             }
         }
     }
-    return width;
+    *next = *p ? p + 1 : NULL;
+    return x;
 }
 
 fixed_t fctx_string_width(FContext* fctx, const char* text, FFont* font) {
-    return (int64_t)string_advance(text, font) * fctx->transform_scale_to.x / fctx->transform_scale_from.x;
+    if (!font || !text) {
+        return 0;
+    }
+    fixed_t spacing = spacing_units(fctx);
+    fixed_t widest = 0;
+    for (const char* line = text; line;) {
+        fixed_t w = text_line(fctx, line, font, spacing, false, FPointZero, &line);
+        if (w > widest) {
+            widest = w;
+        }
+    }
+    return (int64_t)widest * fctx->transform_scale_to.x / fctx->transform_scale_from.x;
 }
 
 void fctx_draw_string(FContext* fctx, const char* text, FFont* font, GTextAlignment alignment, FTextAnchor anchor) {
 
-    FPoint advance = {0, 0};
-
-    if (alignment == GTextAlignmentRight) {
-        advance.x = -string_advance(text, font);
-    } else if (alignment == GTextAlignmentCenter) {
-        advance.x = -string_advance(text, font) / 2;
+    if (!font || !text) {
+        return;
     }
 
-    if (anchor == FTextAnchorBottom) {
-        advance.y = -font->descent;
-    } else if (anchor == FTextAnchorMiddle) {
-        advance.y = -font->ascent / 2;
-    } else if (anchor == FTextAnchorCapMiddle) {
-        advance.y = -font->cap_height / 2;
-    } else if (anchor == FTextAnchorTop) {
-        advance.y = -font->ascent;
-    } else if (anchor == FTextAnchorCapTop) {
-        advance.y = -font->cap_height;
-    }
-
-    uint16_t code_point;
-    uint16_t decode_state = 0;
+    // Lines are ascent - descent apart. The anchor places the first line
+    // (baseline, top, cap top), the last (bottom) or the middle of the block.
+    int32_t breaks = 0;
     for (const char* p = text; *p; ++p) {
-        if (0 == utf8_decode_byte(*p, &decode_state, &code_point)) {
-            FGlyph* glyph = ffont_glyph_info(font, code_point);
-            if (glyph) {
-                void* path_data = ffont_glyph_outline(font, glyph);
-                if (path_data) {
-                    fctx_draw_commands(fctx, advance, path_data, glyph->path_data_length);
-                }
-                advance.x += glyph->horiz_adv_x;
-            }
+        breaks += (*p == '\n');
+    }
+    fixed_t line_height = font->ascent - font->descent;
+    fixed_t y = 0;
+    if (anchor == FTextAnchorBottom) {
+        y = -font->descent + breaks * line_height;
+    } else if (anchor == FTextAnchorMiddle) {
+        y = -font->ascent / 2 + breaks * line_height / 2;
+    } else if (anchor == FTextAnchorCapMiddle) {
+        y = -font->cap_height / 2 + breaks * line_height / 2;
+    } else if (anchor == FTextAnchorTop) {
+        y = -font->ascent;
+    } else if (anchor == FTextAnchorCapTop) {
+        y = -font->cap_height;
+    }
+
+    fixed_t spacing = spacing_units(fctx);
+    for (const char* line = text; line; y -= line_height) {
+        const char* next;
+        fixed_t x = 0;
+        if (alignment != GTextAlignmentLeft) {
+            fixed_t w = text_line(fctx, line, font, spacing, false, FPointZero, &next);
+            x = (alignment == GTextAlignmentRight) ? -w : -w / 2;
         }
+        text_line(fctx, line, font, spacing, true, FPoint(x, y), &line);
     }
 }

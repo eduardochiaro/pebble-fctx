@@ -102,7 +102,9 @@ To draw a filled shape, call `fctx_begin_fill` then call any number of plotting 
     void fctx_set_fill_color(FContext* fctx, GColor c);
     void fctx_set_color_bias(FContext* fctx, int16_t bias);
 
-The current color and bias are applied when `fctx_end_fill` is called.  The bias value is applied as an adjustment to the 'pixel coverage' value in the anti-aliasing calculations.  Meaningful values are -8 to +8, though positive values are not really useful in practice.  Negative values are effectively an opacity setting.  -8 would be completely transparent.  With the default 4x4 sampling there are 4 coverage steps, so the bias works in steps of 2 (-1 has no effect, -3 acts as -2).
+The current color and bias are applied when `fctx_end_fill` is called.  The bias value is applied as an adjustment to the 'pixel coverage' value in the anti-aliasing calculations.  Meaningful values are -8 to +8.  Negative values are effectively an opacity setting: -8 would be completely transparent.  Positive values thicken the shape by darkening its partly covered edge pixels; pixels the shape does not touch are left alone.
+
+On black and white watches there is no anti-aliasing and the bias is ignored.  `GColorWhite` and `GColorBlack` fill solid, `GColorLightGray` fills with a 75 % white dither pattern, `GColorDarkGray` with 25 %, and any other color with a 50 % checkerboard.  With the default 4x4 sampling there are 4 coverage steps, so the bias works in steps of 2 (-1 has no effect, -3 acts as -2).
 
 ### Transform
     void fctx_set_pivot(FContext* fctx, FPoint pivot);
@@ -125,6 +127,24 @@ The plotting functions are the lowest level drawing functions.  They do not appl
 
 Path (i.e. polygon) drawing respects the current transform state.  It draws an array of points as a closed polygon, automatically connecting the last and first points.
 
+### Shapes
+    void fctx_draw_line(FContext* fctx, FPoint a, FPoint b, fixed_t width, FCap cap);
+    void fctx_draw_arc(FContext* fctx, FPoint center, fixed_t r_inner, fixed_t r_outer, int32_t angle_start, int32_t angle_end);
+    void fctx_draw_round_rect(FContext* fctx, FRect rect, fixed_t radius);
+
+Shapes respect the current transform state, like paths.  `fctx_draw_line` strokes a segment `width` wide, with `FCapButt` (ends at a and b), `FCapRound` or `FCapSquare` ends.  A zero-length line with round or square caps is a dot.
+
+`fctx_draw_arc` fills the part of a ring between two radii, clockwise from `angle_start` to `angle_end` (trig angles, 0 at 12 o'clock; an end before the start wraps past 12).  An inner radius of 0 makes a pie slice; a span of `TRIG_MAX_ANGLE` or more makes the whole ring.  A progress ring:
+
+    fctx_set_fill_color(&f, GColorOrange);
+    fctx_begin_fill(&f);
+    fctx_draw_arc(&f, center, INT_TO_FIXED(50), INT_TO_FIXED(58), 0, TRIG_MAX_ANGLE * percent / 100);
+    fctx_end_fill(&f);
+
+`fctx_draw_round_rect` clamps the radius to half the shorter side, so a large radius makes a pill.
+
+Fills use the even-odd rule: two shapes that overlap within one fill leave a hole where they overlap.  Draw overlapping shapes in separate fills.
+
 ### Stateful drawing
     void fctx_move_to(FContext* fctx, FPoint p);
     void fctx_line_to(FContext* fctx, FPoint p);
@@ -145,31 +165,39 @@ Compiled path resources are built by the [fctx-compiler](#resource-compiler) too
 ### Text drawing
     void fctx_set_text_em_height(FContext* fctx, FFont* font, int16_t pixels);
     void fctx_set_text_cap_height(FContext* fctx, FFont* font, int16_t pixels);
+    void fctx_set_text_letter_spacing(FContext* fctx, fixed_t pixels);
     fixed_t fctx_string_width(FContext* fctx, const char* text, FFont* font);
     void fctx_draw_string(FContext* fctx, const char* text, FFont* font, GTextAlignment alignment, FTextAnchor anchor);
 
 The `fctx_set_text_em_height` function is a convenience method that calls `fctx_set_scale` with values to achieve a specific text em-height size (in pixels).  Similarly, the `fctx_set_text_cap_height` function achieves a specific cap-height.
+
+A `\n` in the text starts a new line, `ascent - descent` below the last.  Each line is aligned on its own.  The anchor places the first line (`FTextAnchorBaseline`, `FTextAnchorTop`, `FTextAnchorCapTop`), the last one (`FTextAnchorBottom`) or the middle of the block (`FTextAnchorMiddle`, `FTextAnchorCapMiddle`).  `fctx_string_width` returns the width of the widest line.
+
+`fctx_set_text_letter_spacing` adds space between glyphs, in pixels (fixed point, so `INT_TO_FIXED(2)` is 2 px; negative tightens).  It stays set on the context until changed.
+
+`fctx_draw_string` and `fctx_string_width` apply the font's kerning pairs, if it has any.  With a `NULL` font they draw nothing and measure 0.
 
 ### Fonts
     FFont* ffont_load_from_resource_into_buffer(uint32_t resource_id, void* buffer);
     FFont* ffont_create_from_resource(uint32_t resource_id);
     FFont* ffont_create_from_resource_streamed(uint32_t resource_id);
     void ffont_destroy(FFont* font);
+    fixed_t ffont_kerning(FFont* font, FGlyph* left, FGlyph* right);
 
-The font resources are built by the [fctx-compiler](#resource-compiler) tool.
+The font resources are built by the [fctx-compiler](#resource-compiler) tool, version 2 or later.  The loaders return `NULL` when there is not enough memory, or when the font was made by fctx-compiler 1.x: recompile it, or upgrade the old file with `fctx-compiler old.ffont`.
 
 `ffont_create_from_resource` loads the whole font into RAM.  `ffont_create_from_resource_streamed` loads only the header and glyph tables, plus one buffer the size of the largest glyph, and reads each outline from flash as it is drawn.  A font with a few hundred glyphs takes a few KB this way instead of tens of KB, leaving room for the anti-aliasing buffer on 64 KB watches.  Both are drawn with `fctx_draw_string` and freed with `ffont_destroy`.
 
 ## Resource Compiler
 
-The [`@pblkit/pebble-fctx-compiler`](https://www.npmjs.com/package/@pblkit/pebble-fctx-compiler) package is available for the compilation of SVG data files into a binary format for use with the pebble-fctx drawing library.
+The [`@pblkit/pebble-fctx-compiler`](https://www.npmjs.com/package/@pblkit/pebble-fctx-compiler) package compiles fonts (TTF, OTF, WOFF or SVG fonts) and SVG paths into the binary resources this library draws.  It lives in this repository, in [`pebble-fctx-compiler/`](pebble-fctx-compiler).
 
-This package should be installed as a devDependency with the command:
+Install it as a devDependency:
 
     npm install @pblkit/pebble-fctx-compiler --save-dev
 
-Then, to invoke the compiler:
+Then, for example, to compile the digits and colon of a font:
 
-    ./node_modules/.bin/fctx-compiler <svg file>
+    ./node_modules/.bin/fctx-compiler MyFont.ttf -c "0123456789:"
 
-See the [README](https://github.com/jrmobley/pebble-fctx-compiler) for more info.
+See its [README](pebble-fctx-compiler/README.md) for every option.

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <!-- Test font for the host tests: kerning pairs (A V, V A, T o) and a
+       glyph whose two bars overlap (X), which the compiler merges.
+       Regenerate kern.ffont with: make -C test fixtures -->
+  <defs>
+    <font id="kern" horiz-adv-x="600">
+      <font-face units-per-em="1000" ascent="800" descent="-200" cap-height="700"/>
+      <glyph unicode="A" glyph-name="A" d="M0 0L150 0L300 450L450 0L600 0L350 700L250 700Z"/>
+      <glyph unicode="V" glyph-name="V" d="M0 700L150 700L300 250L450 700L600 700L350 0L250 0Z"/>
+      <glyph unicode="T" glyph-name="T" d="M0 600L600 600L600 700L0 700Z M250 0L350 0L350 600L250 600Z"/>
+      <glyph unicode="o" glyph-name="o" horiz-adv-x="500" d="M250 0A250 250 0 1 0 250 500A250 250 0 1 0 250 0Z M250 100A150 150 0 1 1 250 400A150 150 0 1 1 250 100Z"/>
+      <glyph unicode="X" glyph-name="X" d="M0 0L120 0L600 700L480 700Z M480 0L600 0L120 700L0 700Z"/>
+      <hkern u1="A" u2="V" k="200"/>
+      <hkern u1="V" u2="A" k="200"/>
+      <hkern u1="T" u2="o" k="150"/>
+    </font>
+  </defs>
+</svg>

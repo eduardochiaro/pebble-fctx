@@ -1,0 +1,599 @@
+// Host rendering tests: draws each scene on each screen configuration,
+// prints "<name> <hash>" per image and writes <outdir>/<name>.png.
+// Usage: render <outdir> <variant>. Exits non-zero if a check fails.
+#include <pebble.h>
+#include <fctx.h>
+#include <ffont.h>
+#include <fpath.h>
+#include <zlib.h>
+
+enum { RES_FONT = 1, RES_PATH, RES_KERN, RES_KERN_NOMERGE, RES_V1 };
+const char* stub_resources[] = { NULL, "../fctx-test/resources/nunito.ffont", "../fctx-test/resources/test.fpath",
+    "fixtures/kern.ffont", "fixtures/kern-nomerge.ffont", "fixtures/v1.ffont" };
+
+static FFont* s_font;
+static FFont* s_kern;         // fixtures/kern.svg: kerning pairs, merged X
+static FFont* s_kern_nomerge; // the same, compiled with --no-merge
+static FPath* s_path;
+static int s_failures;
+
+#define CHECK(cond, ...) do { if (!(cond)) { fprintf(stderr, "FAIL %s:%d: ", __FILE__, __LINE__); \
+    fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); ++s_failures; } } while (0)
+
+// --------------------------------------------------------------------------
+// Scenes
+// --------------------------------------------------------------------------
+
+static void circle(FContext* f, FPoint c, fixed_t r) {
+    fctx_plot_circle(f, &c, r);
+}
+
+static void star(FContext* f, FPoint c, int n, int r) {
+    FPoint p[40];
+    for (int i = 0; i < n; i++) {
+        int32_t a = TRIG_MAX_ANGLE * i / n;
+        int rr = (i & 1) ? r / 2 : r;
+        p[i] = FPoint(c.x + INT_TO_FIXED(sin_lookup(a) * rr) / TRIG_MAX_RATIO,
+                      c.y - INT_TO_FIXED(cos_lookup(a) * rr) / TRIG_MAX_RATIO);
+    }
+    fctx_draw_path(f, p, n);
+}
+
+static void text(FContext* f, const char* str, FPoint at, int px, GTextAlignment align, FTextAnchor anchor) {
+    fctx_set_rotation(f, 0);
+    fctx_set_text_cap_height(f, s_font, px);
+    fctx_set_offset(f, at);
+    fctx_draw_string(f, str, s_font, align, anchor);
+}
+
+static void scene_circles(GContext* ctx, GSize s) {
+    int cx = s.w / 2, cy = s.h / 2;
+    FContext f;
+    fctx_init_context(&f, ctx);
+
+    // Crossing each screen edge.
+    fctx_set_fill_color(&f, GColorOrange);
+    fctx_begin_fill(&f);
+    circle(&f, FPointI(cx, 3), INT_TO_FIXED(24));
+    circle(&f, FPointI(cx, s.h - 3), INT_TO_FIXED(16));
+    circle(&f, FPointI(2, cy), INT_TO_FIXED(14));
+    circle(&f, FPointI(s.w - 2, cy), INT_TO_FIXED(14));
+    fctx_end_fill(&f);
+
+    // Even-odd: a circle inside a circle is a ring.
+    fctx_set_fill_color(&f, GColorCyan);
+    fctx_begin_fill(&f);
+    circle(&f, FPointI(cx, cy), INT_TO_FIXED(40));
+    circle(&f, FPointI(cx, cy), INT_TO_FIXED(31));
+    fctx_end_fill(&f);
+
+    // Small radii at sub-pixel positions.
+    fctx_set_fill_color(&f, GColorWhite);
+    fctx_begin_fill(&f);
+    for (int i = 1; i <= 6; i++) {
+        circle(&f, FPoint(INT_TO_FIXED(cx - 42 + i * 12) + i * 2, INT_TO_FIXED(cy + 56) + i), INT_TO_FIXED(i) / 2 + i);
+    }
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+}
+
+static void scene_polygons(GContext* ctx, GSize s) {
+    int cx = s.w / 2;
+    FContext f;
+    fctx_init_context(&f, ctx);
+
+    // Points 3000 px out, rotated 3 degrees: overflowed int32 before 1.7.
+    fctx_set_fill_color(&f, GColorYellow);
+    fctx_begin_fill(&f);
+    FPoint bar[4] = { FPointI(-3000, -6), FPointI(3000, -6), FPointI(3000, 6), FPointI(-3000, 6) };
+    fctx_set_rotation(&f, TRIG_MAX_ANGLE * 3 / 360);
+    fctx_set_offset(&f, FPointI(cx, s.h / 5));
+    fctx_draw_path(&f, bar, 4);
+    fctx_end_fill(&f);
+
+    // Stars of 20 (stack) and 40 (heap) points.
+    fctx_set_rotation(&f, 0);
+    fctx_set_offset(&f, FPointZero);
+    fctx_set_fill_color(&f, GColorCyan);
+    fctx_begin_fill(&f);
+    star(&f, FPointI(cx - 30, s.h / 2), 20, 24);
+    star(&f, FPointI(cx + 30, s.h / 2), 40, 24);
+    fctx_end_fill(&f);
+
+    // A square scaled 3:2 and rotated 30 degrees about its center (pivot).
+    fctx_set_fill_color(&f, GColorRed);
+    fctx_begin_fill(&f);
+    FPoint sq[4] = { FPointI(0, 0), FPointI(20, 0), FPointI(20, 20), FPointI(0, 20) };
+    fctx_set_pivot(&f, FPointI(10, 10));
+    fctx_set_scale(&f, FPointI(2, 2), FPointI(3, 3));
+    fctx_set_rotation(&f, TRIG_MAX_ANGLE * 30 / 360);
+    fctx_set_offset(&f, FPointI(cx - 30, s.h * 4 / 5));
+    fctx_draw_path(&f, sq, 4);
+    fctx_end_fill(&f);
+
+    // Path commands: a leaf of two curves, and a triangle.
+    fctx_set_pivot(&f, FPointZero);
+    fctx_set_scale(&f, FPointOne, FPointOne);
+    fctx_set_rotation(&f, 0);
+    fctx_set_offset(&f, FPointI(cx + 30, s.h * 4 / 5));
+    fctx_set_fill_color(&f, GColorGreen);
+    fctx_begin_fill(&f);
+    fctx_move_to(&f, FPointI(-16, 0));
+    fctx_curve_to(&f, FPointI(-8, -18), FPointI(8, -18), FPointI(16, 0));
+    fctx_curve_to(&f, FPointI(8, 18), FPointI(-8, 18), FPointI(-16, 0));
+    fctx_close_path(&f);
+    fctx_move_to(&f, FPointI(-4, -4));
+    fctx_line_to(&f, FPointI(4, -4));
+    fctx_line_to(&f, FPointI(0, 4));
+    fctx_close_path(&f);
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+}
+
+static void scene_fpath(GContext* ctx, GSize s) {
+    FContext f;
+    fctx_init_context(&f, ctx);
+    fctx_set_fill_color(&f, GColorCyan);
+    fctx_begin_fill(&f);
+    fctx_set_offset(&f, FPointI(s.w / 2 - 50, 8));
+    fctx_draw_commands(&f, FPointZero, s_path->data, s_path->size);
+    fctx_end_fill(&f);
+
+    // Half size, rotated 45 degrees about the path's center.
+    fctx_set_fill_color(&f, GColorMagenta);
+    fctx_begin_fill(&f);
+    fctx_set_pivot(&f, FPointI(50, 45));
+    fctx_set_scale(&f, FPointI(2, 2), FPointI(1, 1));
+    fctx_set_rotation(&f, TRIG_MAX_ANGLE / 8);
+    fctx_set_offset(&f, FPointI(s.w / 2, s.h * 3 / 4));
+    fctx_draw_commands(&f, FPointZero, s_path->data, s_path->size);
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+}
+
+static void scene_text(GContext* ctx, GSize s) {
+    int cx = s.w / 2;
+    FContext f;
+    fctx_init_context(&f, ctx);
+    fctx_set_fill_color(&f, GColorWhite);
+    fctx_begin_fill(&f);
+    text(&f, "12:34", FPointI(cx, 30), 30, GTextAlignmentCenter, FTextAnchorCapMiddle);
+    text(&f, "Left", FPointI(20, 66), 12, GTextAlignmentLeft, FTextAnchorBaseline);
+    text(&f, "Right", FPointI(s.w - 20, 70), 12, GTextAlignmentRight, FTextAnchorTop);
+    text(&f, "Mid", FPointI(cx, 94), 12, GTextAlignmentCenter, FTextAnchorMiddle);
+    text(&f, "CapTop", FPointI(cx, 110), 10, GTextAlignmentCenter, FTextAnchorCapTop);
+    text(&f, "Bottom", FPointI(cx, 138), 10, GTextAlignmentCenter, FTextAnchorBottom);
+    fctx_end_fill(&f);
+
+    // Rotated, sub-pixel offset, em height.
+    fctx_set_fill_color(&f, GColorYellow);
+    fctx_begin_fill(&f);
+    fctx_set_text_em_height(&f, s_font, 18);
+    fctx_set_offset(&f, FPoint(INT_TO_FIXED(cx) + 5, INT_TO_FIXED(s.h - 14) + 3));
+    fctx_set_rotation(&f, -TRIG_MAX_ANGLE / 24);
+    fctx_draw_string(&f, "fctx 2", s_font, GTextAlignmentCenter, FTextAnchorBaseline);
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+}
+
+static void scene_clip(GContext* ctx, GSize s) {
+    int cx = s.w / 2;
+    // A strip: drawing is clipped to it.
+    GRect strip = GRect(s.w / 6, s.h / 2 - 24, s.w * 2 / 3, 48);
+    FContext f;
+    CHECK(fctx_init_context_rect(&f, ctx, strip), "init strip");
+    fctx_set_fill_color(&f, GColorOrange);
+    fctx_begin_fill(&f);
+    circle(&f, FPointI(strip.origin.x, strip.origin.y + 24), INT_TO_FIXED(30));
+    fctx_end_fill(&f);
+    fctx_set_fill_color(&f, GColorWhite);
+    fctx_begin_fill(&f);
+    text(&f, "12:34", FPointI(cx + 8, strip.origin.y + 24), 40, GTextAlignmentCenter, FTextAnchorCapMiddle);
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+
+    // A rect hanging off the top left corner is clipped to the screen.
+    CHECK(fctx_init_context_rect(&f, ctx, GRect(-20, -20, 60, 60)), "init corner");
+    CHECK(f.flag_bounds.size.w == 40 && f.flag_bounds.size.h == 40, "corner clipped to %dx%d",
+          f.flag_bounds.size.w, f.flag_bounds.size.h);
+    fctx_set_fill_color(&f, GColorGreen);
+    fctx_begin_fill(&f);
+    circle(&f, FPointI(20, 20), INT_TO_FIXED(30));
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+
+    // Entirely off screen: init fails, drawing is a no-op.
+    CHECK(!fctx_init_context_rect(&f, ctx, GRect(s.w + 10, 0, 20, 20)), "init off screen");
+    fctx_begin_fill(&f);
+    circle(&f, FPointI(0, 0), INT_TO_FIXED(10));
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+}
+
+static void scene_colors(GContext* ctx, GSize s) {
+    int cx = s.w / 2, cy = s.h / 2;
+    FContext f;
+    fctx_init_context(&f, ctx);
+    // Overlapping fills blend at the edges.
+    GColor colors[3] = { GColorRed, GColorGreen, GColorBlue };
+    for (int i = 0; i < 3; i++) {
+        int32_t a = TRIG_MAX_ANGLE * i / 3;
+        fctx_set_fill_color(&f, colors[i]);
+        fctx_begin_fill(&f);
+        circle(&f, FPoint(INT_TO_FIXED(cx) + INT_TO_FIXED(sin_lookup(a) * 16) / TRIG_MAX_RATIO,
+                          INT_TO_FIXED(cy - 36) - INT_TO_FIXED(cos_lookup(a) * 16) / TRIG_MAX_RATIO),
+               INT_TO_FIXED(22));
+        fctx_end_fill(&f);
+    }
+    // Color bias thins and thickens the same text.
+    int16_t bias[3] = { -4, 0, 4 };
+    for (int i = 0; i < 3; i++) {
+        fctx_set_fill_color(&f, GColorWhite);
+        fctx_set_color_bias(&f, bias[i]);
+        fctx_begin_fill(&f);
+        text(&f, "Bias", FPointI(cx, cy + 12 + 14 * i), 11, GTextAlignmentCenter, FTextAnchorCapMiddle);
+        fctx_end_fill(&f);
+    }
+    fctx_set_color_bias(&f, 0);
+    fctx_set_offset(&f, FPointZero);
+    fctx_set_scale(&f, FPointOne, FPointOne);
+    // Grays (dithered on BW).
+    GColor grays[4] = { GColorWhite, GColorLightGray, GColorDarkGray, GColorOrange };
+    for (int i = 0; i < 4; i++) {
+        fctx_set_fill_color(&f, grays[i]);
+        fctx_begin_fill(&f);
+        FPoint r[4] = { FPointI(cx - 48 + 24 * i, s.h - 34), FPointI(cx - 26 + 24 * i, s.h - 34),
+                        FPointI(cx - 26 + 24 * i, s.h - 14), FPointI(cx - 48 + 24 * i, s.h - 14) };
+        fctx_draw_path(&f, r, 4);
+        fctx_end_fill(&f);
+    }
+    fctx_deinit_context(&f);
+}
+
+static void scene_fallback(GContext* ctx, GSize s) {
+    // Too little heap for the anti-aliasing buffer, enough for 1 bit.
+    stub_bitmap_limit = (size_t)s.w * s.h / 4;
+    FContext f;
+    CHECK(fctx_init_context(&f, ctx), "init with little heap");
+    CHECK(!f.aa, "expected the 1 bit fallback");
+    stub_bitmap_limit = 0;
+    fctx_set_fill_color(&f, GColorGreen);
+    fctx_begin_fill(&f);
+    circle(&f, FPointI(s.w / 2, s.h / 3), INT_TO_FIXED(22));
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+
+    // No heap at all: init fails, drawing is a no-op.
+    stub_bitmap_limit = 1;
+    CHECK(!fctx_init_context(&f, ctx), "init with no heap");
+    stub_bitmap_limit = 0;
+    fctx_begin_fill(&f);
+    circle(&f, FPointI(s.w / 2, s.h * 2 / 3), INT_TO_FIXED(22));
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+
+    // Kept buffer: the second context reuses the first one's buffer.
+    fctx_keep_buffer(true);
+    fctx_init_context(&f, ctx);
+    GBitmap* first = f.flag_buffer;
+    fctx_deinit_context(&f);
+    fctx_init_context(&f, ctx);
+    CHECK(f.flag_buffer == first, "kept buffer not reused");
+    fctx_set_fill_color(&f, GColorCyan);
+    fctx_begin_fill(&f);
+    star(&f, FPointI(s.w / 2, s.h * 2 / 3), 10, 20);
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+    fctx_keep_buffer(false);
+}
+
+static void scene_kerning(GContext* ctx, GSize s) {
+    int cx = s.w / 2;
+    FContext f;
+    fctx_init_context(&f, ctx);
+    fctx_set_fill_color(&f, GColorWhite);
+    fctx_begin_fill(&f);
+    FFont* rows[4] = { s_kern, s_kern, s_kern, s_kern_nomerge };
+    const char* text[4] = { "AVAVA", "ToTo", "XoX", "XoX" };
+    for (int i = 0; i < 4; i++) {
+        fctx_set_text_cap_height(&f, rows[i], 22);
+        fctx_set_offset(&f, FPointI(cx, 26 + 34 * i));
+        fctx_draw_string(&f, text[i], rows[i], GTextAlignmentCenter, FTextAnchorCapMiddle);
+    }
+    // A missing font draws nothing.
+    fctx_draw_string(&f, "AV", NULL, GTextAlignmentCenter, FTextAnchorCapMiddle);
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+}
+
+static void fill(FContext* f, GColor c) {
+    fctx_end_fill(f);
+    fctx_set_fill_color(f, c);
+    fctx_begin_fill(f);
+}
+
+static void scene_shapes(GContext* ctx, GSize s) {
+    int cx = s.w / 2;
+    FContext f;
+    fctx_init_context(&f, ctx);
+    fctx_begin_fill(&f);
+
+    // Lines: butt, round, square caps; thin, sub-pixel, diagonal.
+    FCap caps[3] = { FCapButt, FCapRound, FCapSquare };
+    GColor colors[3] = { GColorRed, GColorGreen, GColorCyan };
+    for (int i = 0; i < 3; i++) {
+        fill(&f, colors[i]);
+        fctx_draw_line(&f, FPointI(cx - 50, 16 + 12 * i), FPointI(cx - 10, 16 + 12 * i), INT_TO_FIXED(8), caps[i]);
+        fctx_draw_line(&f, FPointI(cx + 10 + 14 * i, 10), FPointI(cx + 22 + 14 * i, 42), INT_TO_FIXED(5), caps[i]);
+    }
+    fill(&f, GColorWhite);
+    fctx_draw_line(&f, FPoint(INT_TO_FIXED(cx - 50), INT_TO_FIXED(54) + 8), FPointI(cx + 50, 52), FIX1, FCapButt);
+    fctx_draw_line(&f, FPointI(cx - 40, 60), FPointI(cx - 40, 60), INT_TO_FIXED(6), FCapRound); // dot
+    fctx_draw_line(&f, FPointI(cx - 28, 60), FPointI(cx - 28, 60), INT_TO_FIXED(6), FCapSquare);
+    fctx_draw_line(&f, FPointI(cx - 16, 60), FPointI(cx - 16, 60), INT_TO_FIXED(6), FCapButt); // nothing
+
+    // Arcs: a progress ring at 70 %, a pie slice, a sliver crossing 12
+    // o'clock (end before start wraps), a full ring.
+    fill(&f, GColorDarkGray);
+    fctx_draw_arc(&f, FPointI(cx - 40, 96), INT_TO_FIXED(14), INT_TO_FIXED(20), 0, TRIG_MAX_ANGLE);
+    fill(&f, GColorOrange);
+    fctx_draw_arc(&f, FPointI(cx - 40, 96), INT_TO_FIXED(14), INT_TO_FIXED(20), 0, TRIG_MAX_ANGLE * 7 / 10);
+    fill(&f, GColorYellow);
+    fctx_draw_arc(&f, FPointI(cx, 96), 0, INT_TO_FIXED(20), TRIG_MAX_ANGLE / 8, TRIG_MAX_ANGLE * 3 / 8);
+    fctx_draw_arc(&f, FPointI(cx, 96), INT_TO_FIXED(17), INT_TO_FIXED(20), TRIG_MAX_ANGLE * 15 / 16, TRIG_MAX_ANGLE / 16);
+    fill(&f, GColorMagenta);
+    fctx_draw_arc(&f, FPointI(cx + 40, 96), INT_TO_FIXED(10), INT_TO_FIXED(20), TRIG_MAX_ANGLE / 2, TRIG_MAX_ANGLE * 5 / 2);
+
+    // Rounded rectangles: square corners, small radius, a pill (radius
+    // clamped), and one through the transform (rotated, scaled 2x).
+    fill(&f, GColorBlue);
+    fctx_draw_round_rect(&f, (FRect){ FPointI(cx - 60, 124), { INT_TO_FIXED(20), INT_TO_FIXED(14) } }, 0);
+    fctx_draw_round_rect(&f, (FRect){ FPointI(cx - 34, 124), { INT_TO_FIXED(24), INT_TO_FIXED(14) } }, INT_TO_FIXED(4));
+    fctx_draw_round_rect(&f, (FRect){ FPointI(cx - 4, 124), { INT_TO_FIXED(30), INT_TO_FIXED(14) } }, INT_TO_FIXED(99));
+    fill(&f, GColorGreen);
+    fctx_set_scale(&f, FPointI(1, 1), FPointI(2, 2));
+    fctx_set_rotation(&f, TRIG_MAX_ANGLE / 12);
+    fctx_set_offset(&f, FPointI(cx + 46, 132));
+    fctx_draw_round_rect(&f, (FRect){ FPointI(-6, -4), { INT_TO_FIXED(12), INT_TO_FIXED(8) } }, INT_TO_FIXED(3));
+
+    // An analog hand: a round-capped line rotated about the pivot.
+    fill(&f, GColorRed);
+    fctx_set_scale(&f, FPointOne, FPointOne);
+    fctx_set_rotation(&f, TRIG_MAX_ANGLE * 40 / 360);
+    fctx_set_offset(&f, FPointI(cx, s.h - 12));
+    fctx_draw_line(&f, FPointI(0, 6), FPointI(0, -24), INT_TO_FIXED(4), FCapRound);
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+}
+
+static void scene_lines(GContext* ctx, GSize s) {
+    int cx = s.w / 2, cy = s.h / 2;
+    FContext f;
+    fctx_init_context(&f, ctx);
+    fctx_set_fill_color(&f, GColorWhite);
+    fctx_begin_fill(&f);
+    int inset = cx - 50;
+    text(&f, "Left\naligned", FPointI(inset, 18), 9, GTextAlignmentLeft, FTextAnchorTop);
+    text(&f, "Right\nside", FPointI(s.w - inset, 18), 9, GTextAlignmentRight, FTextAnchorTop);
+    text(&f, "two\nlines", FPointI(cx, cy - 12), 9, GTextAlignmentCenter, FTextAnchorMiddle);
+    text(&f, "last line\nat bottom", FPointI(cx, s.h - 10), 9, GTextAlignmentCenter, FTextAnchorBottom);
+    fctx_end_fill(&f);
+
+    // Letter spacing: 3 px wider, 1 px tighter, then back to 0.
+    fctx_set_fill_color(&f, GColorYellow);
+    fctx_begin_fill(&f);
+    fctx_set_text_letter_spacing(&f, INT_TO_FIXED(3));
+    text(&f, "12:34", FPointI(cx, cy + 16), 10, GTextAlignmentCenter, FTextAnchorCapMiddle);
+    fctx_set_text_letter_spacing(&f, -FIX1);
+    text(&f, "12:34", FPointI(cx, cy + 32), 10, GTextAlignmentCenter, FTextAnchorCapMiddle);
+    fctx_set_text_letter_spacing(&f, 0);
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+}
+
+typedef void (*Scene)(GContext* ctx, GSize s);
+static const struct { const char* name; Scene draw; } k_scenes[] = {
+    { "circles", scene_circles },
+    { "polygons", scene_polygons },
+    { "fpath", scene_fpath },
+    { "text", scene_text },
+    { "clip", scene_clip },
+    { "colors", scene_colors },
+    { "fallback", scene_fallback },
+    { "kerning", scene_kerning },
+    { "shapes", scene_shapes },
+    { "lines", scene_lines },
+};
+
+// --------------------------------------------------------------------------
+// Output
+// --------------------------------------------------------------------------
+
+// Visible pixels as GColor8 bytes (BW: 0xFF white, 0xC0 black).
+static uint8_t* screen_pixels(GContext* ctx, GSize s) {
+    GBitmap* fb = stub_screen_bitmap(ctx);
+    uint8_t* px = calloc((size_t)s.w * s.h, 1);
+    for (int y = 0; y < s.h; ++y) {
+        GBitmapDataRowInfo row = gbitmap_get_data_row_info(fb, y);
+        for (int x = row.min_x; x <= row.max_x; ++x) {
+#ifdef PBL_COLOR
+            px[y * s.w + x] = row.data[x];
+#else
+            px[y * s.w + x] = (row.data[x / 8] >> (x % 8)) & 1 ? 0xFF : 0xC0;
+#endif
+        }
+    }
+    return px;
+}
+
+static uint64_t fnv1a(const uint8_t* p, size_t n) {
+    uint64_t h = 0xcbf29ce484222325ULL;
+    while (n--) {
+        h = (h ^ *p++) * 0x100000001b3ULL;
+    }
+    return h;
+}
+
+static void put32(FILE* f, uint32_t v) {
+    uint8_t b[4] = { v >> 24, v >> 16, v >> 8, v };
+    fwrite(b, 1, 4, f);
+}
+
+static void png_chunk(FILE* f, const char* type, const uint8_t* data, uint32_t len) {
+    put32(f, len);
+    fwrite(type, 1, 4, f);
+    fwrite(data, 1, len, f);
+    // zlib's crc32 returns 0 for a NULL buffer: pass an empty one.
+    uLong crc = crc32(crc32(0, (const Bytef*)type, 4), data ? data : (const Bytef*)"", len);
+    put32(f, (uint32_t)crc);
+}
+
+// 8 bit palette PNG, palette index = GColor8 value.
+static void write_png(const char* path, const uint8_t* px, GSize s) {
+    FILE* f = fopen(path, "wb");
+    if (!f) {
+        fprintf(stderr, "cannot write %s\n", path);
+        exit(2);
+    }
+    fwrite("\x89PNG\r\n\x1a\n", 1, 8, f);
+    uint8_t ihdr[13] = { 0, 0, s.w >> 8, s.w, 0, 0, s.h >> 8, s.h, 8, 3, 0, 0, 0 };
+    png_chunk(f, "IHDR", ihdr, 13);
+    uint8_t plte[256 * 3];
+    for (int i = 0; i < 256; i++) {
+        plte[i * 3 + 0] = ((i >> 4) & 3) * 85;
+        plte[i * 3 + 1] = ((i >> 2) & 3) * 85;
+        plte[i * 3 + 2] = (i & 3) * 85;
+    }
+    png_chunk(f, "PLTE", plte, sizeof(plte));
+    size_t raw_len = (size_t)(s.w + 1) * s.h;
+    uint8_t* raw = calloc(raw_len, 1);
+    for (int y = 0; y < s.h; y++) {
+        memcpy(raw + y * (s.w + 1) + 1, px + y * s.w, s.w);
+    }
+    uLongf z_len = compressBound(raw_len);
+    uint8_t* z = malloc(z_len);
+    compress2(z, &z_len, raw, raw_len, 9);
+    png_chunk(f, "IDAT", z, (uint32_t)z_len);
+    png_chunk(f, "IEND", NULL, 0);
+    fclose(f);
+    free(raw);
+    free(z);
+}
+
+// --------------------------------------------------------------------------
+
+typedef struct {
+    const char* name;
+    GSize size;
+    bool round;
+    bool aa;
+} Screen;
+
+static const Screen k_screens[] = {
+#ifdef PBL_COLOR
+    { "rect", {144, 168}, false, true },
+    { "round", {180, 180}, true, true },
+#ifndef FCTX_AA_8X8
+    { "noaa", {144, 168}, false, false },
+#endif
+#else
+    { "rect", {144, 168}, false, false },
+#endif
+};
+
+static uint64_t render(const char* outdir, const char* variant, const Screen* sc, int k, bool print) {
+    GContext* ctx = stub_screen_create(sc->size, sc->round, PBL_IF_COLOR_ELSE(0xC0, 0));
+    k_scenes[k].draw(ctx, sc->size);
+    uint8_t* px = screen_pixels(ctx, sc->size);
+    uint64_t h = fnv1a(px, (size_t)sc->size.w * sc->size.h);
+    if (print) {
+        char name[128], path[256];
+        snprintf(name, sizeof(name), "%s-%s-%s", variant, sc->name, k_scenes[k].name);
+        snprintf(path, sizeof(path), "%s/%s.png", outdir, name);
+        write_png(path, px, sc->size);
+        printf("%s %016llx\n", name, (unsigned long long)h);
+    }
+    free(px);
+    stub_screen_destroy(ctx);
+    return h;
+}
+
+int main(int argc, char** argv) {
+    if (argc != 3) {
+        fprintf(stderr, "usage: %s <outdir> <variant>\n", argv[0]);
+        return 2;
+    }
+    s_path = fpath_create_from_resource(RES_PATH);
+    FFont* ram = ffont_create_from_resource(RES_FONT);
+    FFont* streamed = ffont_create_from_resource_streamed(RES_FONT);
+    FFont* kern = ffont_create_from_resource(RES_KERN);
+    FFont* kern_streamed = ffont_create_from_resource_streamed(RES_KERN);
+    s_kern_nomerge = ffont_create_from_resource(RES_KERN_NOMERGE);
+    CHECK(s_path && ram && streamed && kern && kern_streamed && s_kern_nomerge, "load resources");
+
+    for (size_t i = 0; i < ARRAY_LENGTH(k_screens); i++) {
+        const Screen* sc = &k_screens[i];
+#ifdef PBL_COLOR
+        fctx_enable_aa(sc->aa);
+#endif
+        for (size_t k = 0; k < ARRAY_LENGTH(k_scenes); k++) {
+            s_font = ram;
+            s_kern = kern;
+            uint64_t h = render(argv[1], argv[2], sc, k, true);
+            // A streamed font draws exactly what the same font in RAM does.
+            s_font = streamed;
+            s_kern = kern_streamed;
+            CHECK(render(argv[1], argv[2], sc, k, false) == h, "%s %s: streamed font differs", sc->name, k_scenes[k].name);
+        }
+    }
+
+    FContext f;
+    GContext* ctx = stub_screen_create(GSize(144, 168), false, 0);
+    fctx_init_context(&f, ctx);
+    fctx_set_text_em_height(&f, ram, 20);
+    fixed_t w = fctx_string_width(&f, "12:34", ram);
+    CHECK(w > INT_TO_FIXED(20) && w < INT_TO_FIXED(80), "string width %d", (int)w);
+    CHECK(fctx_string_width(&f, "", ram) == 0, "empty string width");
+    CHECK(fctx_string_width(&f, "AV", NULL) == 0, "width without a font");
+    // Several lines: the widest one.
+    CHECK(fctx_string_width(&f, "12\n12:34\n1", ram) == w, "multi-line width");
+    CHECK(fctx_string_width(&f, "\n", ram) == 0, "empty lines width");
+    // Letter spacing goes between glyphs: 4 gaps in "12:34".
+    fctx_set_text_letter_spacing(&f, INT_TO_FIXED(2));
+    fixed_t spaced = fctx_string_width(&f, "12:34", ram);
+    CHECK(abs(spaced - (w + INT_TO_FIXED(8))) <= 1, "letter spacing width %d vs %d", (int)spaced, (int)w);
+    CHECK(abs(fctx_string_width(&f, "1", ram) - fctx_string_width(&f, "1\n1", ram)) == 0, "spacing per line");
+    fctx_set_text_letter_spacing(&f, 0);
+
+    // Kerning: pairs from fixtures/kern.svg, k * 72 / 1000 * 16, rounded.
+    FGlyph* A = ffont_glyph_info(kern, 'A');
+    FGlyph* V = ffont_glyph_info(kern, 'V');
+    FGlyph* T = ffont_glyph_info(kern, 'T');
+    FGlyph* o = ffont_glyph_info(kern, 'o');
+    CHECK(ffont_kerning(kern, A, V) == -230 && ffont_kerning(kern, V, A) == -230, "kerning A V");
+    CHECK(ffont_kerning(kern, T, o) == -173, "kerning T o: %d", (int)ffont_kerning(kern, T, o));
+    CHECK(ffont_kerning(kern, A, A) == 0 && ffont_kerning(kern, o, T) == 0, "no kerning");
+    CHECK(ffont_kerning(kern, NULL, A) == 0 && ffont_kerning(ram, A, V) == 0, "no kerning table");
+    fctx_set_text_em_height(&f, kern, 100);
+    // Font units to pixels: em height 100 px over 72 units per em.
+    fixed_t units = A->horiz_adv_x + ffont_kerning(kern, A, V) + V->horiz_adv_x;
+    CHECK(fctx_string_width(&f, "AV", kern) == units * 100 / 72, "kerned width %d", (int)fctx_string_width(&f, "AV", kern));
+    CHECK(fctx_string_width(&f, "AA", kern) == 2 * A->horiz_adv_x * 100 / 72, "unkerned width");
+    fctx_deinit_context(&f);
+    stub_screen_destroy(ctx);
+
+    // A v1 font (fctx 1.x) is refused by every loader.
+    uint8_t buffer[64];
+    CHECK(!ffont_create_from_resource(RES_V1), "v1 font loaded");
+    CHECK(!ffont_create_from_resource_streamed(RES_V1), "v1 font streamed");
+    CHECK(!ffont_load_from_resource_into_buffer(RES_V1, buffer), "v1 font loaded into buffer");
+
+    ffont_destroy(kern);
+    ffont_destroy(kern_streamed);
+    ffont_destroy(s_kern_nomerge);
+    ffont_destroy(ram);
+    ffont_destroy(streamed);
+    fpath_destroy(s_path);
+    CHECK(stub_bitmap_count == 0, "%d bitmaps leaked", stub_bitmap_count);
+    return s_failures ? 1 : 0;
+}

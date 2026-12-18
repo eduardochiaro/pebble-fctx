@@ -76,6 +76,7 @@ typedef struct FContext {
 
     GColor fill_color;
 	int16_t color_bias;
+	fixed_t text_letter_spacing; // pixels between glyphs, fixed point
 	bool aa; // this context renders anti-aliased (8 bit flag buffer)
 } FContext;
 
@@ -94,6 +95,25 @@ void fctx_curve_to  (FContext* fctx, FPoint cp0, FPoint cp1, FPoint p);
 void fctx_close_path(FContext* fctx);
 void fctx_draw_path (FContext* fctx, FPoint* points, uint32_t num_points);
 void fctx_draw_path_with_buffer(FContext* fctx, FPoint* points, FPoint* buffer, uint32_t num_points);
+
+// Shapes, added to the current fill like fctx_draw_path: path coordinates,
+// transformed. Angles are trig angles (TRIG_MAX_ANGLE is a full turn), 0 at
+// 12 o'clock, clockwise. The fill rule is even-odd: shapes that overlap in
+// one fill cancel out where they overlap, so give each its own fill.
+typedef enum {
+    FCapButt,   // ends at a and b
+    FCapRound,  // half circles past a and b
+    FCapSquare, // half the width past a and b
+} FCap;
+// A line from a to b, width wide.
+void fctx_draw_line(FContext* fctx, FPoint a, FPoint b, fixed_t width, FCap cap);
+// The part of a ring between r_inner and r_outer, clockwise from angle_start
+// to angle_end (an end before the start wraps past 12 o'clock). r_inner 0 is
+// a pie slice; a span of TRIG_MAX_ANGLE or more is the whole ring (or disc).
+void fctx_draw_arc(FContext* fctx, FPoint center, fixed_t r_inner, fixed_t r_outer,
+                   int32_t angle_start, int32_t angle_end);
+// A rectangle with corners rounded to radius (at most half the shorter side).
+void fctx_draw_round_rect(FContext* fctx, FRect rect, fixed_t radius);
 
 // Allocates a flag buffer the size of the frame buffer: 1 byte per pixel when
 // anti-aliasing, else 1 bit per pixel. If there is not enough heap for the
@@ -149,5 +169,11 @@ typedef enum {
 
 void fctx_set_text_em_height(FContext* fctx, FFont* font, int16_t pixels);
 void fctx_set_text_cap_height(FContext* fctx, FFont* font, int16_t pixels);
+// Extra space between glyphs, in pixels (fixed point; negative tightens).
+void fctx_set_text_letter_spacing(FContext* fctx, fixed_t pixels);
+// Width of the widest line of text, in pixels (fixed point).
 fixed_t fctx_string_width(FContext* fctx, const char* text, FFont* font);
+// Draws text at the offset. '\n' starts a new line, ascent - descent below;
+// each line is aligned on its own. The anchor places the first line
+// (baseline, top, cap top), the last one (bottom) or the block's middle.
 void fctx_draw_string(FContext* fctx, const char* text, FFont* font, GTextAlignment alignment, FTextAnchor anchor);

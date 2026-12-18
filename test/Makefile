@@ -1,0 +1,55 @@
+# Host rendering tests for pebble-fctx.
+#   make -C test          build, render, compare with golden/hashes.txt
+#   make -C test golden   accept the current output as the new goldens
+#   make -C test bench    time fills (FCTX=path/to/fctx.c to time another copy)
+#   make -C test fixtures recompile the test fonts in fixtures/ (needs node)
+# On a mismatch, compare test/out/<name>.png with test/golden/<name>.png.
+
+CC ?= cc
+CFLAGS ?= -std=gnu11 -O1 -g -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-pointer-arith -fsanitize=address,undefined -fno-sanitize-recover=undefined
+SRC = ../src/c/fctx.c ../src/c/ffont.c ../src/c/fpath.c stub/pebble.c render.c
+DEPS = $(SRC) ../include/fctx.h ../include/ffont.h ../include/fpath.h stub/pebble.h
+OUT = out
+VARIANTS = color color8x8 bw
+
+FLAGS_color = -DPBL_COLOR
+FLAGS_color8x8 = -DPBL_COLOR -DFCTX_AA_8X8
+FLAGS_bw = -DPBL_BW
+
+check: $(OUT)/hashes.txt
+	@diff -u golden/hashes.txt $(OUT)/hashes.txt \
+		|| { echo "images differ: compare test/$(OUT)/<name>.png with test/golden/<name>.png"; exit 1; }
+	@echo "ok: $$(wc -l < $(OUT)/hashes.txt | tr -d ' ') images match"
+
+golden: $(OUT)/hashes.txt
+	rm -f golden/*.png
+	mkdir -p golden
+	cp $(OUT)/*.png $(OUT)/hashes.txt golden/
+
+$(OUT)/hashes.txt: $(VARIANTS:%=$(OUT)/render_%) ../fctx-test/resources/nunito.ffont ../fctx-test/resources/test.fpath $(wildcard fixtures/*.ffont)
+	rm -f $(OUT)/*.png
+	for v in $(VARIANTS); do ./$(OUT)/render_$$v $(OUT) $$v || exit 1; done > $@.tmp
+	mv $@.tmp $@
+
+$(OUT)/render_%: $(DEPS)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(FLAGS_$*) -Istub -I../include $(SRC) -o $@ -lz -lm
+
+FCTX ?= ../src/c/fctx.c
+bench: $(VARIANTS:%=bench-%)
+
+bench-%:
+	@mkdir -p $(OUT)
+	@$(CC) -std=gnu11 -O2 -Wno-pointer-arith $(FLAGS_$*) -Istub -I../include \
+		$(FCTX) ../src/c/ffont.c stub/pebble.c bench.c -o $(OUT)/bench_$* -lm
+	@echo "$*:" && ./$(OUT)/bench_$*
+
+COMPILER = node ../pebble-fctx-compiler/fctx-compiler.js
+fixtures:
+	$(COMPILER) fixtures/kern.svg -o fixtures --no-merge -n kern-nomerge
+	$(COMPILER) fixtures/kern.svg -o fixtures
+
+clean:
+	rm -rf $(OUT)
+
+.PHONY: check golden bench fixtures clean

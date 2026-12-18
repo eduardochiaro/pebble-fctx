@@ -11,6 +11,9 @@
     "dist.zip",
     "CHANGELOG.md"
   ],
+  "scripts": {
+    "test": "make -C test && npm --prefix pebble-fctx-compiler test"
+  },
   "keywords": [
     "pebble-package"
   ],

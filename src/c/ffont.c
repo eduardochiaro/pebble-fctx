@@ -23,13 +23,27 @@ static FFontStream* stream_for(FFont* font) {
     return NULL;
 }
 
+// Fonts from fctx-compiler 1.x have no magic number: their first field is
+// units_per_em, at most 1152.
+static bool is_v2(const FFont* font) {
+    if (font->magic == FFONT_MAGIC && font->version == FFONT_VERSION) {
+        return true;
+    }
+    APP_LOG(APP_LOG_LEVEL_ERROR, "fctx: font format v%d, recompile it with fctx-compiler 2",
+            font->magic == FFONT_MAGIC ? font->version : 1);
+    return false;
+}
+
 FFont* ffont_create_from_resource(uint32_t resource_id) {
     ResHandle rh = resource_get_handle(resource_id);
     size_t rs = resource_size(rh);
     void* buffer = malloc(rs);
     if (buffer) {
         resource_load(rh, buffer, rs);
-        return (FFont*)buffer;
+        if (is_v2(buffer)) {
+            return (FFont*)buffer;
+        }
+        free(buffer);
     }
     return NULL;
 }
@@ -39,7 +53,9 @@ FFont* ffont_load_from_resource_into_buffer(uint32_t resource_id, void* buffer) 
     size_t rs = resource_size(rh);
     if (buffer) {
         resource_load(rh, buffer, rs);
-        return (FFont*)buffer;
+        if (is_v2(buffer)) {
+            return (FFont*)buffer;
+        }
     }
     return NULL;
 }
@@ -57,16 +73,21 @@ static FGlyph* ffont_glyph_table(FFont* font) {
     return (FGlyph*)table;
 }
 
+static FKernPair* ffont_kern_table(FFont* font) {
+    return (FKernPair*)(ffont_glyph_table(font) + font->glyph_table_length);
+}
+
 static size_t ffont_metadata_size(FFont* font) {
     return sizeof(FFont)
          + font->glyph_index_length * sizeof(FGlyphRange)
-         + font->glyph_table_length * sizeof(FGlyph);
+         + font->glyph_table_length * sizeof(FGlyph)
+         + font->kern_table_length * sizeof(FKernPair);
 }
 
 FFont* ffont_create_from_resource_streamed(uint32_t resource_id) {
     ResHandle rh = resource_get_handle(resource_id);
     FFont head;
-    if (resource_load_byte_range(rh, 0, (uint8_t*)&head, sizeof(head)) != sizeof(head)) {
+    if (resource_load_byte_range(rh, 0, (uint8_t*)&head, sizeof(head)) != sizeof(head) || !is_v2(&head)) {
         return NULL;
     }
     size_t meta_size = ffont_metadata_size(&head);
@@ -123,6 +144,29 @@ void* ffont_glyph_outline(FFont* font, FGlyph* glyph) {
     return (void*)font + ffont_metadata_size(font) + glyph->path_data_offset;
 }
 
+fixed_t ffont_kerning(FFont* font, FGlyph* left, FGlyph* right) {
+    if (!font->kern_table_length || !left || !right) {
+        return 0;
+    }
+    FGlyph* table = ffont_glyph_table(font);
+    uint32_t key = (uint32_t)(left - table) << 16 | (uint16_t)(right - table);
+    FKernPair* pairs = ffont_kern_table(font);
+    int32_t lo = 0, hi = font->kern_table_length - 1;
+    while (lo <= hi) {
+        int32_t mid = (lo + hi) / 2;
+        uint32_t k = (uint32_t)pairs[mid].left << 16 | pairs[mid].right;
+        if (k == key) {
+            return pairs[mid].adjust;
+        }
+        if (k < key) {
+            lo = mid + 1;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    return 0;
+}
+
 void ffont_debug_log(FFont* font, uint8_t log_level) {
     if (log_level >= APP_LOG_LEVEL_WARNING && font == NULL) {
         APP_LOG(APP_LOG_LEVEL_WARNING, "font not loaded");
@@ -130,8 +174,9 @@ void ffont_debug_log(FFont* font, uint8_t log_level) {
     }
 
     if (log_level >= APP_LOG_LEVEL_DEBUG_VERBOSE) {
-        APP_LOG(APP_LOG_LEVEL_DEBUG_VERBOSE, "so(FF):%d so(FGR):%d so(FG):%d", sizeof(FFont), sizeof(FGlyphRange), sizeof(FGlyph));
-        APP_LOG(APP_LOG_LEVEL_DEBUG_VERBOSE, "upm:%d a:%d d:%d gil:%d gtl:%d", font->units_per_em, font->ascent, font->descent, font->glyph_index_length, font->glyph_table_length);
+        APP_LOG(APP_LOG_LEVEL_DEBUG_VERBOSE, "so(FF):%d so(FGR):%d so(FG):%d", (int)sizeof(FFont), (int)sizeof(FGlyphRange), (int)sizeof(FGlyph));
+        APP_LOG(APP_LOG_LEVEL_DEBUG_VERBOSE, "v%d upm:%d a:%d d:%d gil:%d gtl:%d ktl:%d", font->version, font->units_per_em, font->ascent,
+                font->descent, font->glyph_index_length, font->glyph_table_length, font->kern_table_length);
     }
 
     if (log_level >= APP_LOG_LEVEL_DEBUG) {
@@ -150,7 +195,7 @@ void ffont_debug_log(FFont* font, uint8_t log_level) {
         for (uint16_t k = 0; k < font->glyph_table_length; ++k) {
             FGlyph* g = glyphs + k;
             APP_LOG(APP_LOG_LEVEL_DEBUG, "glyph[%d] |%d| : %d + %d",
-                k, g->horiz_adv_x, g->path_data_offset, g->path_data_length);
+                k, g->horiz_adv_x, (int)g->path_data_offset, g->path_data_length);
         }
     }
 }

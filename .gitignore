@@ -7,3 +7,13 @@ build
 node_modules/
 dist.zip
 dist
+
+.DS_Store
+
+# Host test output
+test/out
+fctx-test/vendor
+
+# Claude Code bookkeeping
+.cc-writes/
+/fctx-test
