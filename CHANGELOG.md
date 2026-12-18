@@ -1,19 +1,29 @@
 # Changelog
 
-## v2.0.0 (unreleased)
-See `PLAN-2.0.md` for what is planned.
-* Fixed: a positive color bias painted the whole bounding box of the fill, not only the shape.  Positive values now thicken the shape.
-* Faster fills: `fctx_end_fill` skips empty flag words and fills runs of pixels at once instead of testing every pixel.  On the host benchmark (200x228 screen) a large circle takes 12 us instead of 94 us with anti-aliasing and 6 us instead of 82 us in black and white; a 48 px "12:34" takes 20 us instead of 31 us (AA) and 10 us instead of 21 us (BW).  Output is pixel-identical.
-* Anti-aliased plotting reads the flag buffer's address once per edge instead of once per sub-pixel (two fewer firmware calls per sub-pixel).
+## v2.0.0
+Released together with `@pblkit/pebble-fctx-compiler` 2.0.0.  Documentation: https://eduardochiaro.github.io/pebble-fctx/ (also in `docs/`).  Upgrading: [Migrating from 1.x](docs/migrating.md).
+
+### Breaking
+* **Font format v2.**  Fonts must be compiled with `@pblkit/pebble-fctx-compiler` 2, or upgraded with `fctx-compiler old.ffont`.  The loaders return `NULL` for a 1.x font and log `fctx: font format v1, recompile it with fctx-compiler 2`.  The new format has a magic number and version, 32 bit glyph offsets (no 64 KB limit) and a kerning table.  `FFont` gains `magic`, `version` and `kern_table_length`; `FGlyph.path_data_offset` is 32 bit.  `.fpath` files are unchanged.
+* `FContext` gains `text_letter_spacing`.
 * Black and white: `GColorLightGray` and `GColorDarkGray` now fill with 75 % and 25 % white dither patterns (they were both 50 %).  Other colors are still 50 %.
-* **Font format v2** (breaking): fonts must be compiled with `@pblkit/pebble-fctx-compiler` 2, or upgraded with `fctx-compiler old.ffont`.  The loaders return `NULL` for a 1.x font and log why.  Fonts can now be larger than 64 KB and carry kerning.  `FFont` gains `magic`, `version` and `kern_table_length`; `FGlyph.path_data_offset` is 32 bit.
-* Kerning: `fctx_draw_string` and `fctx_string_width` apply the font's kerning pairs.  Added `ffont_kerning`.
-* `fctx_draw_string`, `fctx_string_width` and `fctx_set_text_*` do nothing (width 0) for a `NULL` font instead of crashing.
-* The compiler reads TTF/OTF/WOFF directly, merges overlapping contours (which the even-odd fill turned into holes), selects glyphs with `--chars`, and compiles any `<path id>` in an SVG with its transforms.  See its [release notes](pebble-fctx-compiler/README.md#release-notes).
+* `\n` in text now starts a new line.
+
+### Added
 * Shapes: `fctx_draw_line` (butt, round or square caps), `fctx_draw_arc` (ring sectors, pie slices, full rings) and `fctx_draw_round_rect`.  They follow the transform, so a rotated, round-capped line is a clock hand.
-* Text: `\n` starts a new line, each line aligned on its own; `fctx_string_width` returns the widest line.  `fctx_set_text_letter_spacing` adds space between glyphs.  `FContext` gains `text_letter_spacing`.
-* Host rendering tests (`npm test`, or `make -C test`): the library is compiled on the computer against a stand-in for the Pebble SDK, and every scene is compared with golden images on color, round, 8x8 and black and white screens.
-* The SVG compiler now lives in this repository, as `@pblkit/pebble-fctx-compiler`.
+* Text: multiple lines (`\n`), each aligned on its own, anchored by the first line, the last, or the middle of the block; `fctx_string_width` returns the widest line.  `fctx_set_text_letter_spacing`.
+* Kerning: `fctx_draw_string` and `fctx_string_width` apply the font's kerning pairs.  `ffont_kerning`.
+* Documentation site (`docs/`, GitHub Pages): getting started, concepts, recipes, API reference, compiler guide, migration.  The README is now a summary.
+* Host tests (`npm test`): the library compiled on the computer against a stand-in for the Pebble SDK, every scene compared with golden images on color, round, 8x8 and black and white screens; the docs checked against the headers and the recipe code.
+* The compiler lives in this repository, in `pebble-fctx-compiler/`.  It reads TTF/OTF/WOFF directly, merges overlapping contours (which the even-odd fill turned into holes, seen as gray specks at stroke joins), selects glyphs with `--chars`, and compiles any `<path id>` in an SVG with its transforms.  See its [release notes](pebble-fctx-compiler/README.md#release-notes).
+
+### Changed
+* Faster fills: `fctx_end_fill` skips empty flag words and fills runs of pixels at once instead of testing every pixel.  On the host benchmark (200x228 screen) a large circle takes 12 us instead of 94 us with anti-aliasing and 6 us instead of 82 us in black and white; a 48 px "12:34" takes 20 us instead of 31 us (AA) and 10 us instead of 21 us (BW).  Output is pixel-identical.
+* Anti-aliased plotting reads the flag buffer's address once per edge instead of once per sub-pixel.
+
+### Fixed
+* A positive color bias painted the whole bounding box of the fill, not only the shape.  Positive values now thicken the shape.
+* `fctx_draw_string`, `fctx_string_width` and `fctx_set_text_*` do nothing (width 0) for a `NULL` font instead of crashing.
 
 ## v1.7.0
 * Published as `@pblkit/pebble-fctx`, a maintained fork.  Headers are now included as `#include <@pblkit/pebble-fctx/fctx.h>` (and `ffont.h`, `fpath.h`).

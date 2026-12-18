@@ -2,7 +2,7 @@
 #pragma once
 #include "pebble.h"
 
-#define FCTX_VERSION 0x010700 // 1.7.0
+#define FCTX_VERSION 0x020000 // 2.0.0
 
 // -----------------------------------------------------------------------------
 // Fixed point graphics context.
@@ -77,7 +77,7 @@ typedef struct FContext {
     GColor fill_color;
 	int16_t color_bias;
 	fixed_t text_letter_spacing; // pixels between glyphs, fixed point
-	bool aa; // this context renders anti-aliased (8 bit flag buffer)
+	bool aa; // this context renders anti-aliased (4 bit flag buffer, 8 with FCTX_AA_8X8)
 } FContext;
 
 void fctx_set_fill_color(FContext* fctx, GColor c);
@@ -115,8 +115,8 @@ void fctx_draw_arc(FContext* fctx, FPoint center, fixed_t r_inner, fixed_t r_out
 // A rectangle with corners rounded to radius (at most half the shorter side).
 void fctx_draw_round_rect(FContext* fctx, FRect rect, fixed_t radius);
 
-// Allocates a flag buffer the size of the frame buffer: 1 byte per pixel when
-// anti-aliasing, else 1 bit per pixel. If there is not enough heap for the
+// Allocates a flag buffer the size of the frame buffer: 4 bits per pixel when
+// anti-aliasing (8 with FCTX_AA_8X8), else 1 bit per pixel. If there is not enough heap for the
 // anti-aliasing buffer, the context falls back to 1 bit (check fctx->aa).
 // Returns false if no buffer could be allocated; drawing is then a no-op.
 bool fctx_init_context(FContext* fctx, GContext* gctx);

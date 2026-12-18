@@ -133,6 +133,27 @@ async function main() {
     assert.deepStrictEqual(f.glyphs, [{ offset: 0, length: 4, advance: 100 }, { offset: 4, length: 2, advance: -7 }]);
     assert.deepStrictEqual([...f.paths], [1, 2, 3, 4, 5, 6]);
     assert.throws(() => fc.upgradeFont(fc.upgradeFont(v1)), /already v2/);
+    // A v2 font decodes to a model that packs back to the same bytes.
+    const quietPack = (m, mg) => quiet(() => packFont(m, mg));
+    for (const p of ['../fctx-test/resources/nunito.ffont', '../test/fixtures/kern.ffont']) {
+        const b = fs.readFileSync(path.join(__dirname, p));
+        assert.ok(quietPack(fc.readFfont(b), null).equals(b), p + ' roundtrip');
+    }
+    // Merging an upgraded v1 font removes its overlaps; merging again changes
+    // nothing. The hand-made font above has no real outlines, so use squares.
+    const sq = 'M0 0L10 0L10 10L0 10ZM5 5L15 5L15 15L5 15Z';
+    const sqModel = { unitsPerEm: 72, ascent: 60, descent: -12, capHeight: 50, kerning: [{ left: 0x41, right: 0x41, value: -2 }],
+        glyphs: [{ codePoint: 0x41, name: 'A', advance: 20, d: sq }] };
+    const unmerged = quietPack(sqModel, null);
+    const merger = await fc.loadMerger();
+    const merged = quietPack(fc.readFfont(unmerged), merger);
+    const back = fc.readFfont(merged);
+    assert.strictEqual((back.glyphs[0].d.match(/M/g) || []).length, 1);
+    assert.deepStrictEqual(back.kerning, sqModel.kerning);
+    assert.deepStrictEqual([back.unitsPerEm, back.ascent, back.descent, back.capHeight, back.glyphs[0].advance], [72, 60, -12, 50, 20]);
+    assert.ok(quietPack(fc.readFfont(merged), merger).equals(merged), "merge is idempotent");
+    assert.strictEqual(fc.decodePath(packPath('M1 2H5V6Q7 8 9 10T11 12Z')), 'M1 2H5V6Q7 8 9 10T11 12Z');
+
     const nunito = fs.readFileSync(path.join(__dirname, '../fctx-test/resources/nunito.ffont'));
     if (nunito.readUInt16LE(0) !== fc.FFONT_MAGIC) {
         f = readFont(fc.upgradeFont(nunito));

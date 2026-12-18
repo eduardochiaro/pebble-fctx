@@ -26,6 +26,9 @@ typedef struct GRect { GPoint origin; GSize size; } GRect;
 #define GPoint(x, y) ((GPoint){(x), (y)})
 #define GSize(w, h) ((GSize){(w), (h)})
 #define GRect(x, y, w, h) ((GRect){{(x), (y)}, {(w), (h)}})
+static inline GPoint grect_center_point(const GRect* r) {
+    return GPoint(r->origin.x + r->size.w / 2, r->origin.y + r->size.h / 2);
+}
 
 bool grect_equal(const GRect* a, const GRect* b);
 void grect_clip(GRect* rect, const GRect* clipper);

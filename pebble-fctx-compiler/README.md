@@ -6,15 +6,16 @@ Compiles fonts (TTF, OTF, WOFF, SVG fonts) and SVG paths into the binary resourc
 
 ### Release notes
 
-##### v2.0.0 (unreleased)
+##### v2.0.0
+* Released with pebble-fctx 2.0.0.  Guide: https://eduardochiaro.github.io/pebble-fctx/fonts.html
 * Writes font format v2, which pebble-fctx 2 requires (and 1.x cannot read): a magic number and version, 32 bit glyph offsets (no 64 KB limit on fonts) and a kerning table.
 * Reads TTF, OTF and WOFF fonts directly (with [opentype.js](https://github.com/opentypejs/opentype.js)): no conversion to an SVG font first.
 * Kerning: GPOS pair adjustments and `kern` tables from TTF/OTF, `<hkern>` from SVG fonts.  `--no-kerning` leaves it out.
 * Overlapping contours are merged (with Skia's PathKit), since fctx fills with the even-odd rule and would leave holes where they overlap.  Fonts and paths without overlaps compile unchanged.  `--no-merge` skips it.
 * `-c, --chars "0123456789:"` selects glyphs by character, alongside `-r`.
-* Upgrades a v1 `.ffont`: `fctx-compiler old.ffont` writes the same font as v2.
+* Upgrades a v1 `.ffont`: `fctx-compiler old.ffont` writes the same font as v2, with overlapping contours merged (1.x never merged them, which left gray specks where strokes join).  A v2 `.ffont` input is merged in place.
 * `.fpath` from every `<path id="...">` in the SVG, not only those in `<defs>`, with the `transform` of the path and its groups applied.  Paths marked `fill-rule="evenodd"` are not merged.
-* `-n, --name` sets the output name of a font.
+* `-n, --name` sets the output name of a font; `-h, --help`.
 
 ##### v1.3.0
 * Fixed: elliptical arcs (`A`/`a`) over 90 degrees were approximated by a single bezier and came out distorted.
@@ -83,7 +84,7 @@ The input can be:
 
 * **A TTF, OTF or WOFF font.**  Output: `<font file name>.ffont`.
 * **An SVG file.**  Every `<font>` element becomes `<font id>.ffont`, and every `<path id="..." d="...">` becomes `<path id>.fpath`.  A path's `transform`, and those of the groups around it, are applied.  Paths inside `<clipPath>`, `<mask>`, `<pattern>` and `<marker>` are skipped.
-* **A v1 `.ffont`** (made by fctx-compiler 1.x).  It is rewritten as v2, glyphs unchanged.
+* **An `.ffont`.**  A v1 font (made by fctx-compiler 1.x) is rewritten as v2.  Overlapping contours are then merged, unless `--no-merge`.
 
 Options:
 
@@ -94,6 +95,7 @@ Options:
         --no-kerning      leave out the kerning table
         --no-merge        keep overlapping contours (they render as holes)
     -v, --verbose         log discarded glyphs and merged contours
+    -h, --help            show this help
 
 With neither `-c` nor `-r`, every glyph is compiled.  Glyphs outside the Basic Multilingual Plane (above U+FFFF) are left out: fctx code points are 16 bit.
 

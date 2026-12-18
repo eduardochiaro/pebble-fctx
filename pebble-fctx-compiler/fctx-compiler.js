@@ -31,10 +31,14 @@ async function main() {
                 'no-kerning': { type: 'boolean' },
                 'no-merge': { type: 'boolean' },
                 verbose: { type: 'boolean', short: 'v' },
+                help: { type: 'boolean', short: 'h' },
             },
         });
     } catch (e) {
         usage(e.message);
+    }
+    if (args.values.help) {
+        usage(undefined, 0);
     }
     if (args.positionals.length !== 1) {
         usage();
@@ -65,13 +69,24 @@ async function main() {
     const merge = opts['no-merge'] ? null : await loadMerger();
 
     if (ext === '.ffont') {
+        // A v1 font gets the v2 layout; then (v1 or v2) overlapping contours
+        // are merged, which compiler 1.x never did.
         let packed;
         try {
-            packed = upgradeFont(data);
+            const v1 = data.readUInt16LE(0) !== FFONT_MAGIC;
+            if (!v1 && !merge) {
+                throw new Error('this font is already v2; nothing to do with --no-merge');
+            }
+            packed = v1 ? upgradeFont(data) : data;
+            if (merge) {
+                packed = packFont(readFfont(packed), merge);
+            }
         } catch (e) {
             fail(e.message);
         }
-        write(path.join(outdir, baseName + '.ffont'), packed);
+        if (packed) {
+            write(path.join(outdir, baseName + '.ffont'), packed);
+        }
         return;
     }
 
@@ -126,21 +141,24 @@ async function main() {
     }
 }
 
-function usage(message) {
+function usage(message, code = 1) {
+    const log = code ? console.error : console.log;
     if (message) {
-        console.error(message);
+        log(message);
     }
-    console.error('Usage: fctx-compiler <input.svg | font.ttf | font.otf | old.ffont> [options]');
-    console.error('Options:');
-    console.error('   -c, --chars <chars>   only compile these characters (repeatable)');
-    console.error('   -r, --regex <regex>   only compile glyphs matching regex (repeatable)');
-    console.error('   -o, --out <dir>       output directory (default: ./resources if present, else .)');
-    console.error('   -n, --name <name>     output name of the font (default: the SVG font id, else the file name)');
-    console.error('       --no-kerning      leave out the kerning table');
-    console.error('       --no-merge        keep overlapping contours (they render as holes)');
-    console.error('   -v, --verbose         log discarded glyphs');
-    console.error('An .ffont input is a v1 font, rewritten as v2.');
-    process.exit(1);
+    log('Usage: fctx-compiler <input> [options]');
+    log('Input: a TTF, OTF or WOFF font; an SVG with <font> or <path id> elements;');
+    log('       or an .ffont: upgraded to v2 if it is v1, overlaps merged.');
+    log('Options:');
+    log('   -c, --chars <chars>   only compile these characters (repeatable)');
+    log('   -r, --regex <regex>   only compile glyphs matching regex (repeatable)');
+    log('   -o, --out <dir>       output directory (default: ./resources if present, else .)');
+    log('   -n, --name <name>     output name of the font (default: the SVG font id, else the file name)');
+    log('       --no-kerning      leave out the kerning table');
+    log('       --no-merge        keep overlapping contours (they render as holes)');
+    log('   -v, --verbose         log discarded glyphs and merged contours');
+    log('   -h, --help            show this help');
+    process.exit(code);
 }
 
 function fail(message) {
@@ -858,7 +876,7 @@ function packFont(model, merge) {
     return packed;
 }
 
-/** Rewrites a v1 .ffont (fctx 1.x, compiler 1.x) as v2, unchanged otherwise. */
+/** Rewrites a v1 .ffont (fctx 1.x, compiler 1.x) in the v2 layout, glyphs unchanged. */
 function upgradeFont(v1) {
     if (v1.length >= 4 && v1.readUInt16LE(0) === FFONT_MAGIC) {
         throw new Error('this font is already v' + v1.readUInt16LE(2));
@@ -889,6 +907,57 @@ function upgradeFont(v1) {
     return Buffer.concat([header, v1.subarray(indexStart, tableStart), table, v1.subarray(pathStart)]);
 }
 
+const PATH_PARAMS = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, Z: 0 };
+
+/** Compiled path data back to an SVG path string, in font units. */
+function decodePath(buf) {
+    let d = '';
+    for (let o = 0; o + 2 <= buf.length;) {
+        const code = String.fromCharCode(buf.readUInt16LE(o));
+        if (!(code in PATH_PARAMS)) {
+            throw new Error('bad path command ' + JSON.stringify(code));
+        }
+        o += 2;
+        const p = [];
+        for (let k = 0; k < PATH_PARAMS[code]; k++, o += 2) {
+            p.push(buf.readInt16LE(o) / FIXED_POINT_SCALE);
+        }
+        d += code + p.join(' ');
+    }
+    return d;
+}
+
+/** A v2 .ffont back to a font model, for packFont. */
+function readFfont(buf) {
+    const f16 = (o) => buf.readInt16LE(o) / FIXED_POINT_SCALE;
+    const rangeCount = buf.readUInt16LE(12), glyphCount = buf.readUInt16LE(14), kernCount = buf.readUInt16LE(16);
+    const tableStart = FFONT_HEADER_SIZE + 4 * rangeCount;
+    const kernStart = tableStart + FGLYPH_SIZE * glyphCount;
+    const pathStart = kernStart + FKERN_SIZE * kernCount;
+    const codePoints = [];
+    for (let r = 0; r < rangeCount; r++) {
+        for (let c = buf.readUInt16LE(FFONT_HEADER_SIZE + 4 * r); c < buf.readUInt16LE(FFONT_HEADER_SIZE + 4 * r + 2); c++) {
+            codePoints.push(c);
+        }
+    }
+    const glyphs = codePoints.map(function (codePoint, i) {
+        const o = tableStart + FGLYPH_SIZE * i;
+        const start = pathStart + buf.readUInt32LE(o);
+        return {
+            codePoint,
+            name: String.fromCharCode(codePoint),
+            advance: f16(o + 6),
+            d: decodePath(buf.subarray(start, start + buf.readUInt16LE(o + 4))),
+        };
+    });
+    const kerning = [];
+    for (let i = 0; i < kernCount; i++) {
+        const o = kernStart + FKERN_SIZE * i;
+        kerning.push({ left: codePoints[buf.readUInt16LE(o)], right: codePoints[buf.readUInt16LE(o + 2)], value: f16(o + 4) });
+    }
+    return { unitsPerEm: f16(4), ascent: f16(6), descent: f16(8), capHeight: f16(10), glyphs, kerning };
+}
+
 function padNumber(num, radix, width) {
     return num.toString(radix).toUpperCase().padStart(width, '0');
 }
@@ -915,7 +984,7 @@ if (require.main === module) {
 }
 
 module.exports = {
-    packPath, packFont, arcToBeziers, readSvgFont, readOpenType, upgradeFont, makeSelector,
+    packPath, packFont, arcToBeziers, readSvgFont, readOpenType, upgradeFont, readFfont, decodePath, makeSelector,
     normalizePath, transformCommands, packCommands, parseTransform, collectPaths, loadMerger,
     FFONT_MAGIC, FFONT_VERSION,
 };

@@ -17,3 +17,6 @@ fctx-test/vendor
 # Claude Code bookkeeping
 .cc-writes/
 /fctx-test
+docs/_site
+docs/.jekyll-cache
+docs/Gemfile.lock

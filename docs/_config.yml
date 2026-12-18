@@ -1,0 +1,17 @@
+title: pebble-fctx
+description: Anti-aliased vector drawing and scalable fonts for Pebble watches.
+remote_theme: just-the-docs/just-the-docs@v0.12.0
+plugins:
+  - jekyll-remote-theme
+  - jekyll-relative-links
+relative_links:
+  enabled: true
+  collections: false
+color_scheme: fctx
+search_enabled: true
+heading_anchors: true
+aux_links:
+  GitHub: https://github.com/eduardochiaro/pebble-fctx
+aux_links_new_tab: true
+footer_content: "pebble-fctx is MIT licensed. Originally by JR Mobley; maintained at eduardochiaro/pebble-fctx."
+back_to_top: true

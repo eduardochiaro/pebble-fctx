@@ -1,0 +1,414 @@
+---
+title: fctx.h
+parent: API reference
+nav_order: 1
+---
+
+# fctx.h
+{: .no_toc }
+
+Contexts, fills, colors, transforms, shapes, paths and text.
+
+1. TOC
+{:toc}
+
+## Types and macros
+
+### fixed_t, FPoint, FSize, FRect
+
+```c
+typedef int32_t fixed_t;                       // 1/16 px
+typedef struct FPoint { fixed_t x; fixed_t y; } FPoint;
+typedef struct FSize  { fixed_t w; fixed_t h; } FSize;
+typedef struct FRect  { FPoint origin; FSize size; } FRect;
+```
+
+| Macro | Value |
+|---|---|
+| `FIXED_POINT_SCALE`, `FIX1` | 16, one pixel |
+| `FIXED_POINT_SHIFT` | 4 |
+| `INT_TO_FIXED(a)` | `a * 16` |
+| `FIXED_TO_INT(a)` | `a / 16` (rounds toward zero) |
+| `FIXED_MULTIPLY(a, b)` | `a * b / 16` |
+| `FPoint(x, y)` | point from fixed point values |
+| `FPointI(x, y)` | point from whole pixels |
+| `FPointZero`, `FPointOne` | (0, 0) and (1, 1) |
+
+### fpoint_equal, fpoint_add, gpoint_add, g2fpoint, f2gpoint
+
+```c
+bool fpoint_equal(const FPoint* a, const FPoint* b);
+FPoint fpoint_add(FPoint a, FPoint b);
+GPoint gpoint_add(GPoint a, GPoint b);
+FPoint g2fpoint(GPoint p);   // pixels to fixed point
+GPoint f2gpoint(FPoint p);   // fixed point to pixels, truncated
+```
+
+### FContext
+
+The drawing state: the buffer, the fill color and bias, the transform and
+the text letter spacing. Declare one on the stack in your update procedure;
+set it up with `fctx_init_context` and its fields with the functions below.
+`f.aa` tells whether the context anti-aliases. The other fields are
+internal.
+
+### FCap
+
+```c
+typedef enum { FCapButt, FCapRound, FCapSquare } FCap;
+```
+
+Line ends for [`fctx_draw_line`](#fctx_draw_line): ending at the end
+points, half circles past them, or half squares past them.
+
+### FTextAnchor
+
+```c
+typedef enum {
+    FTextAnchorBaseline, FTextAnchorCapMiddle, FTextAnchorMiddle,
+    FTextAnchorTop, FTextAnchorCapTop, FTextAnchorBottom
+} FTextAnchor;
+```
+
+Which part of the text lands on the offset. See
+[`fctx_draw_string`](#fctx_draw_string).
+
+## Context
+
+### fctx_init_context
+
+```c
+bool fctx_init_context(FContext* fctx, GContext* gctx);
+```
+
+Sets up a context to draw into `gctx`'s frame buffer: allocates a buffer the
+size of the screen (4 bits per pixel when anti-aliasing, 1 bit otherwise)
+and resets the state: fill color white, bias 0, no transform, no letter
+spacing. Falls back to
+1 bit if the anti-aliasing buffer does not fit. Returns `false` if no buffer
+fits; drawing with the context then does nothing.
+
+```c
+FContext f;
+if (!fctx_init_context(&f, ctx)) {
+    return;
+}
+```
+
+### fctx_init_context_rect
+
+```c
+bool fctx_init_context_rect(FContext* fctx, GContext* gctx, GRect rect);
+```
+
+Like `fctx_init_context`, with a buffer covering only `rect` (screen
+coordinates). Drawing is clipped to `rect`. Uses memory in proportion to the
+rectangle. See [Memory](../memory.md#draw-into-a-rectangle).
+
+### fctx_deinit_context
+
+```c
+void fctx_deinit_context(FContext* fctx);
+```
+
+Frees the buffer (or keeps it, after `fctx_keep_buffer(true)`). Call it at
+the end of every update procedure that initialized a context.
+
+### fctx_keep_buffer
+
+```c
+void fctx_keep_buffer(bool keep);
+```
+
+With `true`, `fctx_deinit_context` keeps the buffer and the next context of
+the same size reuses it, instead of allocating every frame. `false` frees a
+kept buffer. Applies to all contexts.
+
+### fctx_enable_aa, fctx_is_aa_enabled
+
+```c
+void fctx_enable_aa(bool enable);   // color watches only
+bool fctx_is_aa_enabled(void);
+```
+
+Turns anti-aliasing on or off for contexts initialized afterwards. On by
+default. Declared only on color platforms (`PBL_COLOR`).
+
+## Fills
+
+### fctx_begin_fill
+
+```c
+void fctx_begin_fill(FContext* fctx);
+```
+
+Starts collecting outlines. Everything drawn until `fctx_end_fill` is
+filled together, with the [even-odd rule](../concepts.md#the-even-odd-rule).
+
+### fctx_end_fill
+
+```c
+void fctx_end_fill(FContext* fctx);
+```
+
+Paints the collected outlines with the current fill color and bias, and
+clears them.
+
+### fctx_set_fill_color
+
+```c
+void fctx_set_fill_color(FContext* fctx, GColor c);
+```
+
+The color the next `fctx_end_fill` paints with. On black and white watches,
+grays and colors become [dither patterns](../concepts.md#black-and-white-watches).
+
+### fctx_set_color_bias
+
+```c
+void fctx_set_color_bias(FContext* fctx, int16_t bias);
+```
+
+Shifts the coverage of anti-aliased pixels, -8 to +8: negative fades the
+fill (-8 is invisible), positive thickens its edges. 0 by default. Ignored
+without anti-aliasing.
+
+## Transform
+
+The transform applies to `fctx_draw_*`, the path functions and text: points
+are moved by the pivot, scaled, rotated, then offset. See
+[Transforms](../concepts.md#transforms). All four stay set until changed.
+
+### fctx_set_pivot
+
+```c
+void fctx_set_pivot(FContext* fctx, FPoint pivot);
+```
+
+The point of the drawing that lands on the offset and that rotation turns
+about, in path units. `FPointZero` by default.
+
+### fctx_set_scale
+
+```c
+void fctx_set_scale(FContext* fctx, FPoint scale_from, FPoint scale_to);
+```
+
+Scales x by `scale_to.x / scale_from.x` and y by `scale_to.y / scale_from.y`.
+Only the ratios matter: `fctx_set_scale(&f, FPoint(100, 100), FPoint(24, 24))`
+draws a 100 unit icon 24 px wide. A negative ratio mirrors. The text size
+functions set the scale too.
+
+### fctx_set_rotation
+
+```c
+void fctx_set_rotation(FContext* fctx, uint32_t rotation);
+```
+
+Rotates clockwise by a trig angle about the pivot. `TRIG_MAX_ANGLE / 4` is a
+quarter turn.
+
+### fctx_set_offset
+
+```c
+void fctx_set_offset(FContext* fctx, FPoint offset);
+```
+
+Where the pivot lands on the screen, fixed point screen coordinates.
+
+### fctx_transform_points
+
+```c
+void fctx_transform_points(FContext* fctx, uint16_t pcount, FPoint* ppoints,
+                           FPoint* tpoints, FPoint advance);
+```
+
+Applies the transform to `pcount` points from `ppoints`, writing screen
+points to `tpoints` (which may be the same array). `advance` is added to
+each point before the transform, as text does to move from glyph to glyph.
+Useful with `fctx_plot_edge` to build your own shapes.
+
+## Shapes
+
+Shapes add one closed outline to the current fill and follow the transform.
+
+### fctx_draw_line
+
+```c
+void fctx_draw_line(FContext* fctx, FPoint a, FPoint b, fixed_t width, FCap cap);
+```
+
+A line from `a` to `b`, `width` wide, with the given ends. A line of zero
+length draws a dot with `FCapRound` or `FCapSquare`, and nothing with
+`FCapButt`.
+
+```c
+// A clock hand: drawn pointing up, rotated to the minute.
+fctx_set_offset(&f, center);
+fctx_set_rotation(&f, minute * TRIG_MAX_ANGLE / 60);
+fctx_draw_line(&f, FPointI(0, 10), FPointI(0, -60), INT_TO_FIXED(4), FCapRound);
+```
+
+### fctx_draw_arc
+
+```c
+void fctx_draw_arc(FContext* fctx, FPoint center, fixed_t r_inner, fixed_t r_outer,
+                   int32_t angle_start, int32_t angle_end);
+```
+
+The part of a ring between `r_inner` and `r_outer`, clockwise from
+`angle_start` to `angle_end`. An end before the start wraps past 12
+o'clock: `-TRIG_MAX_ANGLE / 8` to `TRIG_MAX_ANGLE / 8` is a quarter turn
+centered on 12. `r_inner` 0 draws a pie slice; a span of `TRIG_MAX_ANGLE`
+or more draws the whole ring, or a disc.
+
+```c
+fctx_draw_arc(&f, center, INT_TO_FIXED(50), INT_TO_FIXED(60), 0, TRIG_MAX_ANGLE * percent / 100);
+```
+
+### fctx_draw_round_rect
+
+```c
+void fctx_draw_round_rect(FContext* fctx, FRect rect, fixed_t radius);
+```
+
+A rectangle with rounded corners. The radius is limited to half the shorter
+side, so a large radius draws a pill; 0 draws square corners.
+
+```c
+FRect r = { FPointI(10, 10), { INT_TO_FIXED(60), INT_TO_FIXED(20) } };
+fctx_draw_round_rect(&f, r, INT_TO_FIXED(10));
+```
+
+## Paths
+
+### fctx_draw_path
+
+```c
+void fctx_draw_path(FContext* fctx, FPoint* points, uint32_t num_points);
+```
+
+A closed polygon through `points`: the last point connects back to the
+first. Copies the transformed points to the stack (up to 8) or the heap.
+
+### fctx_draw_path_with_buffer
+
+```c
+void fctx_draw_path_with_buffer(FContext* fctx, FPoint* points, FPoint* buffer,
+                                uint32_t num_points);
+```
+
+The same, using `buffer` (room for `num_points` points) for the transformed
+points instead of allocating.
+
+### fctx_move_to, fctx_line_to, fctx_curve_to, fctx_close_path
+
+```c
+void fctx_move_to(FContext* fctx, FPoint p);
+void fctx_line_to(FContext* fctx, FPoint p);
+void fctx_curve_to(FContext* fctx, FPoint cp0, FPoint cp1, FPoint p);
+void fctx_close_path(FContext* fctx);
+```
+
+Builds an outline step by step, like a pen: `fctx_move_to` starts a contour,
+`fctx_line_to` draws a straight edge, `fctx_curve_to` a cubic Bézier with
+control points `cp0` and `cp1`, and `fctx_close_path` draws the edge back to
+the contour's start. Close every contour: an open one fills wrongly.
+
+```c
+fctx_move_to(&f, FPointI(0, 0));
+fctx_curve_to(&f, FPointI(20, -30), FPointI(60, -30), FPointI(80, 0));
+fctx_close_path(&f);
+```
+
+### fctx_draw_commands
+
+```c
+void fctx_draw_commands(FContext* fctx, FPoint advance, void* path_data, uint16_t length);
+```
+
+Draws a path compiled from SVG: `path_data` and `length` (bytes) come from
+an [`FPath`](fpath.md) (`path->data`, `path->size`) or a font glyph.
+`advance` is added before the transform. Supports the SVG commands M, L, H,
+V, C, S, Q, T and Z; the compiler turns arcs into curves.
+
+```c
+fctx_draw_commands(&f, FPointZero, s_path->data, s_path->size);
+```
+
+## Plotting
+
+Low-level: screen coordinates, no transform.
+
+### fctx_plot_edge
+
+```c
+void fctx_plot_edge(FContext* fctx, const FPoint* a, const FPoint* b);
+```
+
+Adds one edge from `a` to `b`. Edges must form closed outlines.
+
+### fctx_plot_circle
+
+```c
+void fctx_plot_circle(FContext* fctx, const FPoint* c, fixed_t r);
+```
+
+Adds a circle of radius `r` around `c`. Prefer
+[`fctx_draw_arc`](#fctx_draw_arc), which follows the transform.
+
+## Text
+
+### fctx_set_text_em_height, fctx_set_text_cap_height
+
+```c
+void fctx_set_text_em_height(FContext* fctx, FFont* font, int16_t pixels);
+void fctx_set_text_cap_height(FContext* fctx, FFont* font, int16_t pixels);
+```
+
+Sizes text so the font's em, or its capital letters, are `pixels` tall. They
+work by setting the scale, flipped vertically: before drawing shapes after
+text, call `fctx_set_scale(&f, FPointOne, FPointOne)`.
+
+### fctx_set_text_letter_spacing
+
+```c
+void fctx_set_text_letter_spacing(FContext* fctx, fixed_t pixels);
+```
+
+Extra space between glyphs, fixed point pixels: `INT_TO_FIXED(2)` adds 2 px,
+negative values tighten. 0 by default; stays set until changed.
+
+### fctx_string_width
+
+```c
+fixed_t fctx_string_width(FContext* fctx, const char* text, FFont* font);
+```
+
+The width of `text` at the current size, fixed point pixels, with kerning and
+letter spacing. For text with line breaks, the widest line. 0 for a `NULL`
+font.
+
+### fctx_draw_string
+
+```c
+void fctx_draw_string(FContext* fctx, const char* text, FFont* font,
+                      GTextAlignment alignment, FTextAnchor anchor);
+```
+
+Draws UTF-8 `text` at the offset, at the current size and rotation, kerned.
+Characters the font lacks are skipped.
+
+- `alignment`: the offset is the left end, center or right end of each line.
+- `anchor`: the offset is on the first line's baseline
+  (`FTextAnchorBaseline`), top (`FTextAnchorTop`, the font's ascent) or the
+  top of its capitals (`FTextAnchorCapTop`); the last line's bottom
+  (`FTextAnchorBottom`, the descent); or the middle of the whole text
+  (`FTextAnchorMiddle`, `FTextAnchorCapMiddle`).
+- `\n` starts a new line, `ascent - descent` lower.
+
+```c
+fctx_set_text_cap_height(&f, font, 30);
+fctx_set_offset(&f, center);
+fctx_draw_string(&f, "12:34", font, GTextAlignmentCenter, FTextAnchorCapMiddle);
+```

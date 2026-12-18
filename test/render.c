@@ -7,14 +7,15 @@
 #include <fpath.h>
 #include <zlib.h>
 
-enum { RES_FONT = 1, RES_PATH, RES_KERN, RES_KERN_NOMERGE, RES_V1 };
+enum { RES_FONT = 1, RES_PATH, RES_KERN, RES_KERN_NOMERGE, RES_V1, RES_HEART };
 const char* stub_resources[] = { NULL, "../fctx-test/resources/nunito.ffont", "../fctx-test/resources/test.fpath",
-    "fixtures/kern.ffont", "fixtures/kern-nomerge.ffont", "fixtures/v1.ffont" };
+    "fixtures/kern.ffont", "fixtures/kern-nomerge.ffont", "fixtures/v1.ffont", "fixtures/heart.fpath" };
 
 static FFont* s_font;
 static FFont* s_kern;         // fixtures/kern.svg: kerning pairs, merged X
 static FFont* s_kern_nomerge; // the same, compiled with --no-merge
 static FPath* s_path;
+static FPath* s_heart;      // fixtures/heart.svg, for the svg-icon recipe
 static int s_failures;
 
 #define CHECK(cond, ...) do { if (!(cond)) { fprintf(stderr, "FAIL %s:%d: ", __FILE__, __LINE__); \
@@ -391,6 +392,29 @@ static void scene_lines(GContext* ctx, GSize s) {
     fctx_deinit_context(&f);
 }
 
+#include "recipes.c"
+
+static void scene_recipe_analog_clock(GContext* ctx, GSize s) {
+    draw_clock(ctx, GRect(0, 0, s.w, s.h), 10, 8);
+}
+
+static void scene_recipe_progress_ring(GContext* ctx, GSize s) {
+    draw_progress(ctx, GRect(0, 0, s.w, s.h), s_font, 70);
+}
+
+static void scene_recipe_digital_clock(GContext* ctx, GSize s) {
+    draw_time(ctx, GRect(0, 0, s.w, s.h), s_font, "12:34", "FRI 18 DEC");
+}
+
+static void scene_recipe_svg_icon(GContext* ctx, GSize s) {
+    draw_icons(ctx, GRect(0, 0, s.w, s.h), s_heart);
+}
+
+static void scene_recipe_rect_context(GContext* ctx, GSize s) {
+    draw_time(ctx, GRect(0, 0, s.w, s.h), s_font, "12:34", "FRI 18 DEC");
+    draw_seconds(ctx, GRect(0, 0, s.w, s.h), 42);
+}
+
 typedef void (*Scene)(GContext* ctx, GSize s);
 static const struct { const char* name; Scene draw; } k_scenes[] = {
     { "circles", scene_circles },
@@ -403,6 +427,11 @@ static const struct { const char* name; Scene draw; } k_scenes[] = {
     { "kerning", scene_kerning },
     { "shapes", scene_shapes },
     { "lines", scene_lines },
+    { "recipe-analog-clock", scene_recipe_analog_clock },
+    { "recipe-progress-ring", scene_recipe_progress_ring },
+    { "recipe-digital-clock", scene_recipe_digital_clock },
+    { "recipe-svg-icon", scene_recipe_svg_icon },
+    { "recipe-rect-context", scene_recipe_rect_context },
 };
 
 // --------------------------------------------------------------------------
@@ -524,12 +553,13 @@ int main(int argc, char** argv) {
         return 2;
     }
     s_path = fpath_create_from_resource(RES_PATH);
+    s_heart = fpath_create_from_resource(RES_HEART);
     FFont* ram = ffont_create_from_resource(RES_FONT);
     FFont* streamed = ffont_create_from_resource_streamed(RES_FONT);
     FFont* kern = ffont_create_from_resource(RES_KERN);
     FFont* kern_streamed = ffont_create_from_resource_streamed(RES_KERN);
     s_kern_nomerge = ffont_create_from_resource(RES_KERN_NOMERGE);
-    CHECK(s_path && ram && streamed && kern && kern_streamed && s_kern_nomerge, "load resources");
+    CHECK(s_path && s_heart && ram && streamed && kern && kern_streamed && s_kern_nomerge, "load resources");
 
     for (size_t i = 0; i < ARRAY_LENGTH(k_screens); i++) {
         const Screen* sc = &k_screens[i];
@@ -594,6 +624,7 @@ int main(int argc, char** argv) {
     ffont_destroy(ram);
     ffont_destroy(streamed);
     fpath_destroy(s_path);
+    fpath_destroy(s_heart);
     CHECK(stub_bitmap_count == 0, "%d bitmaps leaked", stub_bitmap_count);
     return s_failures ? 1 : 0;
 }
