@@ -7,7 +7,7 @@ FPath* fpath_create_from_resource(uint32_t resource_id) {
     size_t path_size = res_size + sizeof(FPath);
     FPath* fpath = (FPath*)malloc(path_size);
     if (fpath) {
-        fpath->size = (int16_t)res_size;
+        fpath->size = (uint16_t)res_size;
         resource_load(res_handle, fpath->data, res_size);
         return fpath;
     }
@@ -19,7 +19,7 @@ FPath* fpath_load_from_resource_into_buffer(uint32_t resource_id, void* buffer) 
     size_t res_size = resource_size(res_handle);
     FPath* fpath = (FPath*)buffer;
     if (fpath) {
-        fpath->size = (int16_t)res_size;
+        fpath->size = (uint16_t)res_size;
         resource_load(res_handle, fpath->data, res_size);
         return fpath;
     }

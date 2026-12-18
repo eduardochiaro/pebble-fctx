@@ -1,5 +1,27 @@
-
 #include "ffont.h"
+#include <stddef.h>
+
+// A streamed font keeps only its header, glyph index and glyph table in RAM.
+// Each outline is read from the resource into glyph_buffer when it is drawn.
+typedef struct FFontStream {
+    struct FFontStream* next;
+    ResHandle res;
+    uint32_t path_data_offset;  // where outlines start in the resource
+    uint8_t* glyph_buffer;      // sized to the largest outline
+    FFont font;                 // followed by the glyph index and table
+} FFontStream;
+
+// ponytail: linear list, apps open one or two fonts.
+static FFontStream* s_streams;
+
+static FFontStream* stream_for(FFont* font) {
+    for (FFontStream* s = s_streams; s; s = s->next) {
+        if (&s->font == font) {
+            return s;
+        }
+    }
+    return NULL;
+}
 
 FFont* ffont_create_from_resource(uint32_t resource_id) {
     ResHandle rh = resource_get_handle(resource_id);
@@ -22,25 +44,55 @@ FFont* ffont_load_from_resource_into_buffer(uint32_t resource_id, void* buffer) 
     return NULL;
 }
 
-FGlyphRange* ffont_glyph_index(FFont* font) {
+static FGlyphRange* ffont_glyph_index(FFont* font) {
     void* buffer = (void*)font;
     void* index = buffer + sizeof(FFont);
     return (FGlyphRange*)index;
 }
 
-FGlyph* ffont_glyph_table(FFont* font) {
+static FGlyph* ffont_glyph_table(FFont* font) {
     void* buffer = (void*)font;
     void* table = buffer + sizeof(FFont)
                 + font->glyph_index_length * sizeof(FGlyphRange);
     return (FGlyph*)table;
 }
 
-void* ffont_path_data(FFont* font) {
-    void* buffer = (void*)font;
-    void* path_data = buffer + sizeof(FFont)
-                    + font->glyph_index_length * sizeof(FGlyphRange)
-                    + font->glyph_table_length * sizeof(FGlyph);
-    return path_data;
+static size_t ffont_metadata_size(FFont* font) {
+    return sizeof(FFont)
+         + font->glyph_index_length * sizeof(FGlyphRange)
+         + font->glyph_table_length * sizeof(FGlyph);
+}
+
+FFont* ffont_create_from_resource_streamed(uint32_t resource_id) {
+    ResHandle rh = resource_get_handle(resource_id);
+    FFont head;
+    if (resource_load_byte_range(rh, 0, (uint8_t*)&head, sizeof(head)) != sizeof(head)) {
+        return NULL;
+    }
+    size_t meta_size = ffont_metadata_size(&head);
+    FFontStream* s = malloc(offsetof(FFontStream, font) + meta_size);
+    if (!s) {
+        return NULL;
+    }
+    resource_load_byte_range(rh, 0, (uint8_t*)&s->font, meta_size);
+
+    uint16_t max = 1;
+    FGlyph* glyphs = ffont_glyph_table(&s->font);
+    for (uint16_t k = 0; k < head.glyph_table_length; ++k) {
+        if (glyphs[k].path_data_length > max) {
+            max = glyphs[k].path_data_length;
+        }
+    }
+    s->glyph_buffer = malloc(max);
+    if (!s->glyph_buffer) {
+        free(s);
+        return NULL;
+    }
+    s->res = rh;
+    s->path_data_offset = meta_size;
+    s->next = s_streams;
+    s_streams = s;
+    return &s->font;
 }
 
 FGlyph* ffont_glyph_info(FFont* font, uint16_t unicode) {
@@ -53,23 +105,22 @@ FGlyph* ffont_glyph_info(FFont* font, uint16_t unicode) {
         }
         if (unicode < range->end) {
             FGlyph* table = ffont_glyph_table(font);
-            FGlyph* g = table + offset + (unicode - range->begin);
-            /*APP_LOG(APP_LOG_LEVEL_DEBUG, "U+%04X @ U+%04X + %02X",
-                unicode, range->begin, unicode - range->begin);*/
-            return g;
+            return table + offset + (unicode - range->begin);
         }
         offset += (range->end - range->begin);
         ++range;
     }
-#if 0
-    APP_LOG(APP_LOG_LEVEL_WARNING, "U+%04x no glyph", unicode);
-#endif
     return NULL;
 }
 
 void* ffont_glyph_outline(FFont* font, FGlyph* glyph) {
-    void* path_data = ffont_path_data(font);
-    return path_data + glyph->path_data_offset;
+    FFontStream* s = stream_for(font);
+    if (s) {
+        resource_load_byte_range(s->res, s->path_data_offset + glyph->path_data_offset,
+                                 s->glyph_buffer, glyph->path_data_length);
+        return s->glyph_buffer;
+    }
+    return (void*)font + ffont_metadata_size(font) + glyph->path_data_offset;
 }
 
 void ffont_debug_log(FFont* font, uint8_t log_level) {
@@ -105,5 +156,14 @@ void ffont_debug_log(FFont* font, uint8_t log_level) {
 }
 
 void ffont_destroy(FFont* font) {
+    for (FFontStream** p = &s_streams; *p; p = &(*p)->next) {
+        if (&(*p)->font == font) {
+            FFontStream* s = *p;
+            *p = s->next;
+            free(s->glyph_buffer);
+            free(s);
+            return;
+        }
+    }
     free(font);
 }

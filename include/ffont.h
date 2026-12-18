@@ -24,7 +24,12 @@ typedef struct __attribute__((__packed__)) FGlyph {
 
 FFont* ffont_load_from_resource_into_buffer(uint32_t resource_id, void* buffer);
 FFont* ffont_create_from_resource(uint32_t resource_id);
+// Loads only the font's header and glyph tables; each outline is read from the
+// resource as it is drawn, into a buffer sized to the largest glyph. Uses a
+// fraction of the heap of ffont_create_from_resource. Free with ffont_destroy.
+FFont* ffont_create_from_resource_streamed(uint32_t resource_id);
 void ffont_destroy(FFont* font);
 void ffont_debug_log(FFont* font, uint8_t log_level);
 FGlyph* ffont_glyph_info(FFont* font, uint16_t unicode);
+// For a streamed font, the outline stays valid until the next call.
 void* ffont_glyph_outline(FFont* font, FGlyph* glyph);

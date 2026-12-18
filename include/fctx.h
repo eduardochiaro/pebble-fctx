@@ -2,12 +2,11 @@
 #pragma once
 #include "pebble.h"
 
+#define FCTX_VERSION 0x010700 // 1.7.0
+
 // -----------------------------------------------------------------------------
 // Fixed point graphics context.
 // -----------------------------------------------------------------------------
-
-#define CHECK(obj) checkObject(obj, #obj)
-bool checkObject(void* obj, const char* objname);
 
 typedef int32_t fixed_t;
 struct FFont;
@@ -63,7 +62,7 @@ typedef struct FRect {
 typedef struct FContext {
 	GContext* gctx;
 	GBitmap* flag_buffer;
-    GRect flag_bounds;
+    GRect flag_bounds; // screen area covered by flag_buffer
 	FPoint extent_min;
 	FPoint extent_max;
     FPoint path_init_point;
@@ -77,6 +76,7 @@ typedef struct FContext {
 
     GColor fill_color;
 	int16_t color_bias;
+	bool aa; // this context renders anti-aliased (8 bit flag buffer)
 } FContext;
 
 void fctx_set_fill_color(FContext* fctx, GColor c);
@@ -95,21 +95,31 @@ void fctx_close_path(FContext* fctx);
 void fctx_draw_path (FContext* fctx, FPoint* points, uint32_t num_points);
 void fctx_draw_path_with_buffer(FContext* fctx, FPoint* points, FPoint* buffer, uint32_t num_points);
 
-typedef void (*fctx_init_context_func)(FContext* fctx, GContext* gctx);
-typedef void (*fctx_plot_edge_func)(FContext* fctx, FPoint* a, FPoint* b);
-typedef void (*fctx_plot_circle_func)(FContext* fctx, const FPoint* c, fixed_t r);
-typedef void (*fctx_end_fill_func)(FContext* fctx);
+// Allocates a flag buffer the size of the frame buffer: 1 byte per pixel when
+// anti-aliasing, else 1 bit per pixel. If there is not enough heap for the
+// anti-aliasing buffer, the context falls back to 1 bit (check fctx->aa).
+// Returns false if no buffer could be allocated; drawing is then a no-op.
+bool fctx_init_context(FContext* fctx, GContext* gctx);
+// Same, with a flag buffer covering only rect (screen coordinates), so the
+// heap used is proportional to rect instead of the screen. Drawing is
+// clipped to rect.
+bool fctx_init_context_rect(FContext* fctx, GContext* gctx, GRect rect);
+void fctx_deinit_context(FContext* fctx);
+// Keep the flag buffer allocated after fctx_deinit_context and reuse it in
+// the next context of the same size, instead of freeing and allocating it
+// every frame (which can fragment the heap). fctx_keep_buffer(false) frees it.
+void fctx_keep_buffer(bool keep);
+void fctx_begin_fill(FContext* fctx);
+void fctx_end_fill(FContext* fctx);
 
-extern fctx_init_context_func fctx_init_context;
-extern void fctx_begin_fill(FContext* fctx);
-extern fctx_plot_edge_func fctx_plot_edge;
-extern fctx_plot_circle_func fctx_plot_circle;
-extern fctx_end_fill_func fctx_end_fill;
-extern void fctx_deinit_context(FContext* fctx);
+// Primitive plotting, in screen space: the transform is not applied.
+void fctx_plot_edge(FContext* fctx, const FPoint* a, const FPoint* b);
+void fctx_plot_circle(FContext* fctx, const FPoint* c, fixed_t r);
 
 #ifdef PBL_COLOR
+// Applies to contexts initialized afterwards. Anti-aliasing is on by default.
 void fctx_enable_aa(bool enable);
-bool fctx_is_aa_enabled();
+bool fctx_is_aa_enabled(void);
 #endif
 
 // -----------------------------------------------------------------------------
