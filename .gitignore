@@ -13,10 +13,12 @@ dist
 # Host test output
 test/out
 fctx-test/vendor
+# Emulator screenshots: only the 2.0 release set is kept
+fctx-test/shots/*
+!fctx-test/shots/v2-*
 
 # Claude Code bookkeeping
 .cc-writes/
-/fctx-test
 docs/_site
 docs/.jekyll-cache
 docs/Gemfile.lock

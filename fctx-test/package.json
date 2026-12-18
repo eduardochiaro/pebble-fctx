@@ -1,0 +1,44 @@
+{
+  "name": "fctx-test",
+  "author": "fctx",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "vendor": "mkdir -p vendor && npm pack .. --pack-destination vendor"
+  },
+  "dependencies": {
+    "@pblkit/pebble-fctx": "file:vendor/pblkit-pebble-fctx-2.0.0.tgz"
+  },
+  "pebble": {
+    "displayName": "fctx test",
+    "uuid": "6c3a0a5e-2f0b-4d0e-9a7e-0f1c7e7a1a70",
+    "sdkVersion": "3",
+    "enableMultiJS": false,
+    "targetPlatforms": [
+      "aplite",
+      "basalt",
+      "chalk",
+      "diorite",
+      "emery",
+      "flint",
+      "gabbro"
+    ],
+    "watchapp": {
+      "watchface": false
+    },
+    "resources": {
+      "media": [
+        {
+          "type": "raw",
+          "name": "FONT",
+          "file": "nunito.ffont"
+        },
+        {
+          "type": "raw",
+          "name": "PATH",
+          "file": "test.fpath"
+        }
+      ]
+    }
+  }
+}

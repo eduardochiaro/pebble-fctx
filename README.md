@@ -48,6 +48,8 @@ Coming from 1.x? Fonts must be recompiled: see [Migrating from 1.x](docs/migrati
 
 `npm test` runs the host tests, checks the docs against the headers and recipes, and runs the compiler's tests.  `make -C test golden` accepts new renders; `make -C test docs` copies the recipe images into the docs.  `npm run docs` previews the site at http://localhost:4000 (needs Docker; edits rebuild it, reload the page).
 
+To run the test app: `pebble build` at the root, then in `fctx-test/` `npm run vendor && npm install && pebble build && pebble install --emulator basalt`.  Tap select to cycle the scenes.  After changing the library, repack (`npm run vendor`, `npm install`) and `pebble clean`: the build does not notice a new tarball.
+
 ## Changes
 
 See [CHANGELOG.md](CHANGELOG.md).  MIT licensed.
