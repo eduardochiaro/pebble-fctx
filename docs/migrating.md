@@ -103,6 +103,8 @@ Worth replacing hand-made code with:
 - [`ffont_string_width`](api/ffont.md#ffont_string_width) and
   [`ffont_fit_cap_height`](api/ffont.md#ffont_fit_cap_height) instead of a
   context made only to measure text.
+- [`fctx_draw_string_arc`](api/fctx.md#fctx_draw_string_arc) instead of placing
+  letters around a dial one by one.
 - [`fpoint_polar`](api/fctx.md#fpoint_polar) instead of your own sine and
   cosine.
 - [`fctx_set_text_letter_spacing`](api/fctx.md#fctx_set_text_letter_spacing)

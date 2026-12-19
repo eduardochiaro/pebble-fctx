@@ -1376,11 +1376,30 @@ static fixed_t spacing_units(FContext* fctx) {
     return (int64_t)fctx->text_letter_spacing * fctx->transform_scale_from.x / fctx->transform_scale_to.x;
 }
 
+// The circle a line of text runs along.
+typedef struct {
+    FPoint center;
+    fixed_t r;
+    int32_t angle;
+    int32_t dir; // 1: tops out, clockwise; -1: tops in, counterclockwise
+} TextArc;
+
+// Turns the context to draw at x (font units along the line) on the circle.
+// Not inlined: its stack would stay in use under every glyph drawn.
+static __attribute__((noinline)) void text_arc_place(FContext* fctx, const TextArc* arc, fixed_t x) {
+    int64_t turn = (int64_t)x * fctx->transform_scale_to.x * TRIG_MAX_ANGLE * 1000
+                 / ((int64_t)fctx->transform_scale_from.x * arc->r * 6283);
+    int32_t a = arc->angle + arc->dir * (int32_t)turn;
+    fctx->transform_offset = fpoint_polar(arc->center, a, arc->r);
+    fctx->transform_rotation = arc->dir > 0 ? a : a + TRIG_MAX_ANGLE / 2;
+}
+
 // Walks one line of text, up to a '\n' or the end: returns its width in font
 // units (kerning and letter spacing included) and, when draw is set, draws it
-// at advance. *next is the start of the next line, or NULL after the last.
+// at advance, along arc if there is one. *next is the start of the next line,
+// or NULL after the last.
 static fixed_t text_line(FContext* fctx, const char* text, FFont* font, fixed_t spacing,
-                         bool draw, FPoint advance, const char** next) {
+                         bool draw, FPoint advance, const TextArc* arc, const char** next) {
     uint16_t code_point;
     uint16_t decode_state = 0;
     FGlyph* prev = NULL;
@@ -1397,7 +1416,13 @@ static fixed_t text_line(FContext* fctx, const char* text, FFont* font, fixed_t 
                 if (draw) {
                     void* path_data = ffont_glyph_outline(font, glyph);
                     if (path_data) {
-                        fctx_draw_commands(fctx, FPoint(advance.x + x, advance.y), path_data, glyph->path_data_length);
+                        FPoint at = FPoint(advance.x + x, advance.y);
+                        if (arc) {
+                            // Each glyph stands on the circle at its middle.
+                            text_arc_place(fctx, arc, at.x + glyph->horiz_adv_x / 2);
+                            at.x = -glyph->horiz_adv_x / 2;
+                        }
+                        fctx_draw_commands(fctx, at, path_data, glyph->path_data_length);
                     }
                 }
                 x += glyph->horiz_adv_x;
@@ -1415,7 +1440,7 @@ fixed_t fctx_string_width(FContext* fctx, const char* text, FFont* font) {
     fixed_t spacing = spacing_units(fctx);
     fixed_t widest = 0;
     for (const char* line = text; line;) {
-        fixed_t w = text_line(fctx, line, font, spacing, false, FPointZero, &line);
+        fixed_t w = text_line(fctx, line, font, spacing, false, FPointZero, NULL, &line);
         if (w > widest) {
             widest = w;
         }
@@ -1437,40 +1462,69 @@ int16_t ffont_fit_cap_height(FFont* font, const char* text, int16_t cap_height, 
     return (width > max_width) ? (int16_t)((int64_t)cap_height * max_width / width) : cap_height;
 }
 
-void fctx_draw_string(FContext* fctx, const char* text, FFont* font, GTextAlignment alignment, FTextAnchor anchor) {
-
-    if (!font || !text) {
-        return;
+// Where the first baseline goes, in font units up from the offset. Lines are
+// ascent - descent apart. The anchor places the first line (baseline, top, cap
+// top), the last (bottom) or the middle of the block, of breaks + 1 lines.
+static fixed_t first_baseline(FFont* font, FTextAnchor anchor, int32_t breaks) {
+    fixed_t line_height = font->ascent - font->descent;
+    switch (anchor) {
+        case FTextAnchorBottom: return -font->descent + breaks * line_height;
+        case FTextAnchorMiddle: return -font->ascent / 2 + breaks * line_height / 2;
+        case FTextAnchorCapMiddle: return -font->cap_height / 2 + breaks * line_height / 2;
+        case FTextAnchorTop: return -font->ascent;
+        case FTextAnchorCapTop: return -font->cap_height;
+        default: return 0;
     }
+}
 
-    // Lines are ascent - descent apart. The anchor places the first line
-    // (baseline, top, cap top), the last (bottom) or the middle of the block.
+// The radius for a line whose baseline is up font units above the first one's
+// place: each line has a circle of its own, so that all are spaced alike.
+static __attribute__((noinline)) fixed_t line_radius(FContext* fctx, fixed_t r, fixed_t up) {
+    return r + (fixed_t)((int64_t)up * fctx->transform_scale_to.x / fctx->transform_scale_from.x);
+}
+
+// Draws every line of text, straight or along arc (whose radius it changes).
+static void draw_text(FContext* fctx, const char* text, FFont* font, TextArc* arc,
+                      GTextAlignment alignment, FTextAnchor anchor) {
     int32_t breaks = 0;
     for (const char* p = text; *p; ++p) {
         breaks += (*p == '\n');
     }
-    fixed_t line_height = font->ascent - font->descent;
-    fixed_t y = 0;
-    if (anchor == FTextAnchorBottom) {
-        y = -font->descent + breaks * line_height;
-    } else if (anchor == FTextAnchorMiddle) {
-        y = -font->ascent / 2 + breaks * line_height / 2;
-    } else if (anchor == FTextAnchorCapMiddle) {
-        y = -font->cap_height / 2 + breaks * line_height / 2;
-    } else if (anchor == FTextAnchorTop) {
-        y = -font->ascent;
-    } else if (anchor == FTextAnchorCapTop) {
-        y = -font->cap_height;
-    }
-
     fixed_t spacing = spacing_units(fctx);
-    for (const char* line = text; line; y -= line_height) {
+    fixed_t y = first_baseline(font, anchor, breaks);
+    fixed_t y_one = first_baseline(font, anchor, 0);
+    fixed_t r = arc ? arc->r : 0;
+    for (const char* line = text; line; y -= font->ascent - font->descent) {
         const char* next;
         fixed_t x = 0;
         if (alignment != GTextAlignmentLeft) {
-            fixed_t w = text_line(fctx, line, font, spacing, false, FPointZero, &next);
+            fixed_t w = text_line(fctx, line, font, spacing, false, FPointZero, NULL, &next);
             x = (alignment == GTextAlignmentRight) ? -w : -w / 2;
         }
-        text_line(fctx, line, font, spacing, true, FPoint(x, y), &line);
+        if (arc) {
+            arc->r = line_radius(fctx, r, arc->dir * (y - y_one));
+        }
+        // Past the center there is no circle: skip the line.
+        text_line(fctx, line, font, spacing, !arc || arc->r > 0, FPoint(x, arc ? y_one : y), arc, &line);
     }
+}
+
+void fctx_draw_string(FContext* fctx, const char* text, FFont* font, GTextAlignment alignment, FTextAnchor anchor) {
+    if (font && text) {
+        draw_text(fctx, text, font, NULL, alignment, anchor);
+    }
+}
+
+void fctx_draw_string_arc(FContext* fctx, const char* text, FFont* font, fixed_t r, FTextFace face,
+                          GTextAlignment alignment, FTextAnchor anchor) {
+    if (!font || !text) {
+        return;
+    }
+    FPoint offset = fctx->transform_offset;
+    fixed_t rotation = fctx->transform_rotation;
+    bool out = face == FTextFaceOut || (face == FTextFaceUp && cos_lookup(rotation) >= 0);
+    TextArc arc = { offset, r, rotation, out ? 1 : -1 };
+    draw_text(fctx, text, font, &arc, alignment, anchor);
+    fctx->transform_offset = offset;
+    fctx->transform_rotation = rotation;
 }

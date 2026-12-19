@@ -183,6 +183,13 @@ typedef enum {
 	FTextAnchorBottom
 } FTextAnchor;
 
+// Which way text on a circle faces.
+typedef enum {
+    FTextFaceOut, // tops away from the center, reading clockwise
+    FTextFaceIn,  // tops toward the center, reading counterclockwise
+    FTextFaceUp   // whichever is upright at the rotation: out in the top half
+} FTextFace;
+
 void fctx_set_text_em_height(FContext* fctx, FFont* font, int16_t pixels);
 void fctx_set_text_cap_height(FContext* fctx, FFont* font, int16_t pixels);
 // Extra space between glyphs, in pixels (fixed point; negative tightens).
@@ -193,3 +200,9 @@ fixed_t fctx_string_width(FContext* fctx, const char* text, FFont* font);
 // each line is aligned on its own. The anchor places the first line
 // (baseline, top, cap top), the last one (bottom) or the block's middle.
 void fctx_draw_string(FContext* fctx, const char* text, FFont* font, GTextAlignment alignment, FTextAnchor anchor);
+// Draws text along a circle of radius r (pixels, fixed point) centered on the
+// offset. The rotation is the angle on the circle the text is aligned to: 0 at
+// 12 o'clock, clockwise. The anchor is the height of the letters that runs on
+// the circle, where they are spaced as in straight text.
+void fctx_draw_string_arc(FContext* fctx, const char* text, FFont* font, fixed_t r, FTextFace face,
+                          GTextAlignment alignment, FTextAnchor anchor);

@@ -10,6 +10,7 @@
 // Scene 4: arc lines with round caps (apart, meeting, full), and a small,
 //          scrolled layer: the red frame (graphics_draw_rect) and the fctx
 //          frame just inside it must line up, with text that fits between.
+// Scene 5: text along a circle: over the top, under the bottom, two lines.
 #include <pebble.h>
 #include <@pblkit/pebble-fctx/fctx.h>
 #include <@pblkit/pebble-fctx/ffont.h>
@@ -211,6 +212,24 @@ static void scene4(GContext *ctx, GRect b) {
   fctx_deinit_context(&f);
 }
 
+static void scene5(GContext *ctx, GRect b) {
+  FContext f;
+  fctx_init_context(&f, ctx);
+  int r = (b.size.w < b.size.h ? b.size.w : b.size.h) / 2 - 12;
+  fctx_set_offset(&f, g2fpoint(grect_center_point(&b)));
+  fctx_set_text_cap_height(&f, s_font, 12);
+  fctx_set_fill_color(&f, GColorWhite);
+  fctx_begin_fill(&f);
+  fctx_draw_string_arc(&f, "FRIDAY", s_font, INT_TO_FIXED(r), FTextFaceUp, GTextAlignmentCenter, FTextAnchorCapMiddle);
+  fctx_set_rotation(&f, TRIG_MAX_ANGLE / 2);
+  fctx_draw_string_arc(&f, "18 DECEMBER", s_font, INT_TO_FIXED(r), FTextFaceUp, GTextAlignmentCenter, FTextAnchorCapMiddle);
+  fill(&f, PBL_IF_COLOR_ELSE(GColorYellow, GColorWhite));
+  fctx_set_rotation(&f, -TRIG_MAX_ANGLE / 4);
+  fctx_draw_string_arc(&f, "two\nlines", s_font, INT_TO_FIXED(r / 2), FTextFaceOut, GTextAlignmentCenter, FTextAnchorCapMiddle);
+  fctx_end_fill(&f);
+  fctx_deinit_context(&f);
+}
+
 static void small_update(Layer *layer, GContext *ctx) {
   // The visible part of the layer, in its own coordinates.
   GRect frame = layer_get_frame(layer), bounds = layer_get_bounds(layer);
@@ -250,13 +269,15 @@ static void update(Layer *layer, GContext *ctx) {
     scene2(ctx, b);
   } else if (s_scene == 3) {
     scene3(ctx, b);
-  } else {
+  } else if (s_scene == 4) {
     scene4(ctx, b);
+  } else {
+    scene5(ctx, b);
   }
 }
 
 static void select_click(ClickRecognizerRef r, void *context) {
-  s_scene = (s_scene + 1) % 5;
+  s_scene = (s_scene + 1) % 6;
   layer_set_hidden(s_small, s_scene != 4);
   layer_mark_dirty(s_layer);
 }

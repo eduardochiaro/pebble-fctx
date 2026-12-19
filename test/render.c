@@ -429,6 +429,49 @@ static void scene_arc_lines(GContext* ctx, GSize s) {
     fctx_deinit_context(&f);
 }
 
+static void scene_text_arc(GContext* ctx, GSize s) {
+    int cx = s.w / 2, cy = s.h / 2;
+    FContext f;
+    fctx_init_context(&f, ctx);
+    fctx_begin_fill(&f);
+    fctx_set_offset(&f, FPointI(cx, cy));
+    // The circles the text runs on.
+    fill(&f, GColorDarkGray);
+    fctx_draw_arc(&f, FPointZero, INT_TO_FIXED(54) - 8, INT_TO_FIXED(54) + 8, 0, TRIG_MAX_ANGLE);
+    fctx_draw_arc(&f, FPointZero, INT_TO_FIXED(24) - 8, INT_TO_FIXED(24) + 8, 0, TRIG_MAX_ANGLE);
+
+    // Baseline outside the circle, cap top on it, each way round; aligned by
+    // the start, the middle and the end at 12, 3 and 9 o'clock.
+    fill(&f, GColorWhite);
+    fctx_set_text_cap_height(&f, s_font, 9);
+    fctx_set_rotation(&f, 0);
+    fctx_draw_string_arc(&f, "Left 12", s_font, INT_TO_FIXED(54), FTextFaceOut, GTextAlignmentLeft, FTextAnchorBaseline);
+    fctx_set_rotation(&f, TRIG_MAX_ANGLE * 3 / 8);
+    fctx_draw_string_arc(&f, "Up", s_font, INT_TO_FIXED(54), FTextFaceUp, GTextAlignmentCenter, FTextAnchorCapTop);
+    fctx_set_rotation(&f, TRIG_MAX_ANGLE / 2);
+    fctx_draw_string_arc(&f, "under", s_font, INT_TO_FIXED(54), FTextFaceIn, GTextAlignmentCenter, FTextAnchorCapTop);
+    fctx_set_rotation(&f, -TRIG_MAX_ANGLE / 4);
+    fctx_draw_string_arc(&f, "End 9", s_font, INT_TO_FIXED(54), FTextFaceOut, GTextAlignmentRight, FTextAnchorBaseline);
+
+    // Two lines on circles of their own, spaced alike; a tight circle.
+    fill(&f, GColorYellow);
+    fctx_set_text_cap_height(&f, s_font, 6);
+    fctx_set_rotation(&f, TRIG_MAX_ANGLE / 16);
+    fctx_draw_string_arc(&f, "two\nlines", s_font, INT_TO_FIXED(36), FTextFaceOut, GTextAlignmentCenter, FTextAnchorCapMiddle);
+    fctx_set_rotation(&f, TRIG_MAX_ANGLE * 9 / 16);
+    fctx_draw_string_arc(&f, "two\nlines", s_font, INT_TO_FIXED(36), FTextFaceUp, GTextAlignmentCenter, FTextAnchorCapMiddle);
+    fill(&f, GColorCyan);
+    fctx_set_rotation(&f, 0);
+    fctx_set_text_letter_spacing(&f, FIX1);
+    fctx_draw_string_arc(&f, "0123456789", s_font, INT_TO_FIXED(12), FTextFaceOut, GTextAlignmentCenter, FTextAnchorBaseline);
+    fctx_set_text_letter_spacing(&f, 0);
+    // Nothing: no circle, no font.
+    fctx_draw_string_arc(&f, "12", s_font, 0, FTextFaceOut, GTextAlignmentCenter, FTextAnchorBaseline);
+    fctx_draw_string_arc(&f, "12", NULL, INT_TO_FIXED(20), FTextFaceOut, GTextAlignmentCenter, FTextAnchorBaseline);
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+}
+
 // A frame around the layer's edge and text in its middle, in its coordinates.
 static void draw_panel(GContext* ctx, const Layer* layer, GColor c) {
     FContext f;
@@ -480,6 +523,10 @@ static void scene_recipe_digital_clock(GContext* ctx, GSize s) {
     draw_time(ctx, GRect(0, 0, s.w, s.h), s_font, "12:34", "FRI 18 DEC");
 }
 
+static void scene_recipe_curved_text(GContext* ctx, GSize s) {
+    draw_curved(ctx, GRect(0, 0, s.w, s.h), s_font, "FRIDAY", "18 DECEMBER");
+}
+
 static void scene_recipe_svg_icon(GContext* ctx, GSize s) {
     draw_icons(ctx, GRect(0, 0, s.w, s.h), s_heart);
 }
@@ -503,9 +550,11 @@ static const struct { const char* name; Scene draw; } k_scenes[] = {
     { "lines", scene_lines },
     { "arc-lines", scene_arc_lines },
     { "layer", scene_layer },
+    { "text-arc", scene_text_arc },
     { "recipe-analog-clock", scene_recipe_analog_clock },
     { "recipe-progress-ring", scene_recipe_progress_ring },
     { "recipe-digital-clock", scene_recipe_digital_clock },
+    { "recipe-curved-text", scene_recipe_curved_text },
     { "recipe-svg-icon", scene_recipe_svg_icon },
     { "recipe-rect-context", scene_recipe_rect_context },
 };
@@ -586,6 +635,52 @@ static void write_png(const char* path, const uint8_t* px, GSize s) {
 }
 
 // --------------------------------------------------------------------------
+
+// On a circle so large that it is flat, text lands where fctx_draw_string puts
+// it: same kerning, letter spacing, alignment, anchor and line height.
+static void check_text_arc(FFont* font, const char* str, GTextAlignment align, FTextAnchor anchor, bool out) {
+    const int big = 1000;
+    GSize s = GSize(144, 144);
+    uint8_t* px[2];
+    for (int pass = 0; pass < 2; pass++) {
+        GContext* ctx = stub_screen_create(s, false, PBL_IF_COLOR_ELSE(0xC0, 0));
+        FContext f;
+        fctx_init_context(&f, ctx);
+        fctx_begin_fill(&f);
+        fctx_set_text_cap_height(&f, font, 12);
+        fctx_set_text_letter_spacing(&f, FIX1);
+        if (pass == 0) {
+            fctx_set_offset(&f, FPointI(72, out ? 72 + big : 72 - big));
+            fctx_set_rotation(&f, out ? 0 : TRIG_MAX_ANGLE / 2);
+            fctx_draw_string_arc(&f, str, font, INT_TO_FIXED(big), FTextFaceUp, align, anchor);
+            CHECK(f.transform_offset.y == INT_TO_FIXED(out ? 72 + big : 72 - big)
+                  && f.transform_rotation == (out ? 0 : TRIG_MAX_ANGLE / 2), "text arc keeps the transform");
+        } else {
+            fctx_set_offset(&f, FPointI(72, 72));
+            fctx_draw_string(&f, str, font, align, anchor);
+        }
+        fctx_end_fill(&f);
+        fctx_deinit_context(&f);
+        px[pass] = screen_pixels(ctx, s);
+        stub_screen_destroy(ctx);
+    }
+    // The circle is 2.6 px lower 72 px from its top, so compare the ink in each
+    // column: it must not move sideways, beyond the rounding of the angles (an
+    // angle step is 0.1 px on this circle).
+    int moved = 0, ink = 0;
+    for (int x = 0; x < s.w; x++) {
+        int n[2] = { 0, 0 };
+        for (int i = 0; i < 2; i++) {
+            for (int y = 0; y < s.h; y++) n[i] += px[i][y * s.w + x] & 3;
+        }
+        moved += abs(n[0] - n[1]);
+        ink += n[1];
+    }
+    CHECK(ink > 100 && moved * 100 <= ink * PBL_IF_COLOR_ELSE(20, 25), "text arc \"%s\" align %d anchor %d %s: %d of %d ink moved",
+          str, align, anchor, out ? "out" : "in", moved, ink);
+    free(px[0]);
+    free(px[1]);
+}
 
 // An arc with round caps is the butt arc and a dot at each end, each in its
 // own fill: no hole, whatever the gap between the ends.
@@ -753,6 +848,15 @@ int main(int argc, char** argv) {
 #ifdef PBL_COLOR
     fctx_enable_aa(true);
 #endif
+    for (int align = GTextAlignmentLeft; align <= GTextAlignmentRight; align++) {
+        for (int anchor = FTextAnchorBaseline; anchor <= FTextAnchorBottom; anchor++) {
+            for (int out = 0; out < 2; out++) {
+                check_text_arc(kern, "AVoT", align, anchor, out);
+                check_text_arc(ram, "12:3\n4", align, anchor, out);
+            }
+        }
+    }
+
     int sizes[4][2] = { { 60, 12 }, { 50, 3 }, { 30, 40 }, { 20, 40 } };
     for (int i = 0; i < 4; i++) {
         for (int deg = 0; deg < 360; deg += 1) {

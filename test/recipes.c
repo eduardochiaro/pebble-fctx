@@ -109,6 +109,41 @@ static void draw_time(GContext* ctx, GRect bounds, FFont* font, const char* time
 }
 // end recipe
 
+// recipe: curved-text
+// Text along the edge of a round dial: the day over the top, the date under
+// the bottom, both reading left to right.
+static void draw_curved(GContext* ctx, GRect bounds, FFont* font, const char* day, const char* date) {
+    FContext f;
+    if (!fctx_init_context(&f, ctx)) {
+        return;
+    }
+    FPoint c = g2fpoint(grect_center_point(&bounds));
+    int radius = (bounds.size.w < bounds.size.h ? bounds.size.w : bounds.size.h) / 2;
+    fctx_set_fill_color(&f, GColorWhite);
+    fctx_begin_fill(&f);
+
+    // The offset is the center of the circle, the rotation the place on it.
+    fctx_set_offset(&f, c);
+    fctx_set_text_cap_height(&f, font, 13);
+    fctx_set_text_letter_spacing(&f, INT_TO_FIXED(1));
+    fctx_set_rotation(&f, 0);
+    fctx_draw_string_arc(&f, day, font, INT_TO_FIXED(radius - 18), FTextFaceUp,
+                         GTextAlignmentCenter, FTextAnchorCapMiddle);
+    fctx_set_rotation(&f, TRIG_MAX_ANGLE / 2);
+    fctx_draw_string_arc(&f, date, font, INT_TO_FIXED(radius - 18), FTextFaceUp,
+                         GTextAlignmentCenter, FTextAnchorCapMiddle);
+    fctx_end_fill(&f);
+
+    // The edge of the dial.
+    fctx_set_fill_color(&f, PBL_IF_COLOR_ELSE(GColorOrange, GColorWhite));
+    fctx_begin_fill(&f);
+    fctx_set_scale(&f, FPointOne, FPointOne);
+    fctx_draw_arc(&f, FPointZero, INT_TO_FIXED(radius - 6), INT_TO_FIXED(radius - 3), 0, TRIG_MAX_ANGLE);
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+}
+// end recipe
+
 // recipe: svg-icon
 // A path compiled from SVG, drawn at any size and angle. The path was drawn
 // 100 x 90 units in the SVG, so its center is (50, 45).

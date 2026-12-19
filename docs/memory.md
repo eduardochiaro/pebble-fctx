@@ -84,8 +84,8 @@ loader's cost. See [Fonts](fonts.md).
 ## The stack
 
 Apps have 2 KB of stack on aplite, basalt, chalk, diorite and flint, and
-4 KB on emery and gabbro. fctx uses at most about 420 bytes of it, while
-drawing text. Keep your own update procedure's locals small: a 1 KB array on
+4 KB on emery and gabbro. fctx uses at most about 530 bytes of it, while
+drawing text, or 580 for text along a circle. Keep your own update procedure's locals small: a 1 KB array on
 the stack plus fctx can overflow on a 2 KB watch.
 
 `fctx_draw_path` copies up to 8 points on the stack and allocates on the

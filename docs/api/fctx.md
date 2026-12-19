@@ -86,6 +86,20 @@ typedef enum {
 Which part of the text lands on the offset. See
 [`fctx_draw_string`](#fctx_draw_string).
 
+### FTextFace
+
+```c
+typedef enum { FTextFaceOut, FTextFaceIn, FTextFaceUp } FTextFace;
+```
+
+Which way text on a circle faces, for
+[`fctx_draw_string_arc`](#fctx_draw_string_arc):
+
+- `FTextFaceOut`: tops away from the center, reading clockwise.
+- `FTextFaceIn`: tops toward the center, reading counterclockwise.
+- `FTextFaceUp`: the one that reads upright at the rotation, out in the top
+  half of the circle and in in the bottom half.
+
 ## Context
 
 ### fctx_init_context
@@ -471,3 +485,41 @@ fctx_set_text_cap_height(&f, font, 30);
 fctx_set_offset(&f, center);
 fctx_draw_string(&f, "12:34", font, GTextAlignmentCenter, FTextAnchorCapMiddle);
 ```
+
+### fctx_draw_string_arc
+
+```c
+void fctx_draw_string_arc(FContext* fctx, const char* text, FFont* font, fixed_t r, FTextFace face,
+                          GTextAlignment alignment, FTextAnchor anchor);
+```
+
+Draws `text` along a circle, each character turned to follow it, at the
+current size, with kerning and letter spacing.
+
+- The offset is the center of the circle; `r` is its radius in fixed point
+  pixels, whatever the text size.
+- The rotation is the place on the circle, 0 at 12 o'clock, clockwise. The
+  text starts there, is centered there or ends there, by `alignment`.
+- `face`: which way the tops of the letters point. See
+  [`FTextFace`](#ftextface).
+- `anchor`: the height of the letters that lies on the circle, as in
+  `fctx_draw_string`. Each line of text with line breaks gets its own circle.
+
+```c
+// The date under the bottom of the dial, reading left to right.
+fctx_set_offset(&f, center);
+fctx_set_rotation(&f, TRIG_MAX_ANGLE / 2);
+fctx_draw_string_arc(&f, "18 DECEMBER", font, INT_TO_FIXED(70), FTextFaceUp,
+                     GTextAlignmentCenter, FTextAnchorCapMiddle);
+```
+
+Characters are spaced as in straight text where the circle passes through
+them, and closer together nearer the center. On a tight circle they could
+touch there, and overlaps within one fill leave holes: put the circle at
+their inner edge (`FTextAnchorBaseline` facing out, `FTextAnchorCapTop`
+facing in) or add letter spacing.
+
+The text covers an angle of `width * TRIG_MAX_ANGLE / (2 * pi * r)`, with
+`width` from [`fctx_string_width`](#fctx_string_width). The other way round,
+the arc's length is the `max_width` to pass to
+[`ffont_fit_cap_height`](ffont.md#ffont_fit_cap_height).

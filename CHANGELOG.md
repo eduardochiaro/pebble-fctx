@@ -12,6 +12,7 @@ Released together with `@pblkit/pebble-fctx-compiler` 2.0.0.  Documentation: htt
 ### Added
 * Shapes: `fctx_draw_line` (butt, round or square caps), `fctx_draw_arc` (ring sectors, pie slices, full rings) and `fctx_draw_round_rect`.  They follow the transform, so a rotated, round-capped line is a clock hand.
 * `fctx_draw_arc_line`: a line bent along a circle, with butt, round or square caps, for progress rings and gauges.  Round caps that meet on a nearly full ring join without a hole.
+* `fctx_draw_string_arc`: text along a circle, facing out, in, or whichever way reads upright, with kerning, letter spacing, alignment, anchors and line breaks.
 * `fctx_init_context_layer`: a context in a layer's own coordinates, with a flag buffer the size of the layer's frame.
 * `ffont_string_width` and `ffont_fit_cap_height`: measure text, or find the size that fits a width, without a context and its buffer.
 * `fpoint_polar`: the point at an angle and distance from a center.

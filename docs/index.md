@@ -53,7 +53,7 @@ static void update(Layer* layer, GContext* ctx) {
 
 - [Getting started](getting-started.md): install, a first watchface, build.
 - [Concepts](concepts.md): fixed point, fills, transforms, anti-aliasing.
-- [Recipes](recipes.md): analog hands, progress rings, digital clocks, icons.
+- [Recipes](recipes.md): analog hands, progress rings, digital clocks, curved text, icons.
 - [API reference](api/index.md): every function.
 - [Fonts and the compiler](fonts.md): from a `.ttf` to text on the watch.
 - [Memory and performance](memory.md): what it costs on a 64 KB watch.

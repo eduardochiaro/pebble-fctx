@@ -169,6 +169,55 @@ static void draw_time(GContext* ctx, GRect bounds, FFont* font, const char* time
 }
 ```
 
+## Text on a curve
+
+Text along the edge of a round dial. `fctx_draw_string_arc` takes the center
+of the circle from the offset and the place on it from the rotation.
+`FTextFaceUp` turns the text so it reads upright, at the top and at the
+bottom.
+
+<p class="screens">
+<img src="images/color-rect-recipe-curved-text.png" alt="FRIDAY curved over the top of a dial and 18 DECEMBER under the bottom, on a rectangular color screen">
+<img src="images/color-round-recipe-curved-text.png" alt="FRIDAY curved over the top of a dial and 18 DECEMBER under the bottom, on a round screen">
+<img src="images/bw-rect-recipe-curved-text.png" alt="FRIDAY curved over the top of a dial and 18 DECEMBER under the bottom, on a black and white screen">
+</p>
+
+<!-- recipe: curved-text -->
+```c
+// Text along the edge of a round dial: the day over the top, the date under
+// the bottom, both reading left to right.
+static void draw_curved(GContext* ctx, GRect bounds, FFont* font, const char* day, const char* date) {
+    FContext f;
+    if (!fctx_init_context(&f, ctx)) {
+        return;
+    }
+    FPoint c = g2fpoint(grect_center_point(&bounds));
+    int radius = (bounds.size.w < bounds.size.h ? bounds.size.w : bounds.size.h) / 2;
+    fctx_set_fill_color(&f, GColorWhite);
+    fctx_begin_fill(&f);
+
+    // The offset is the center of the circle, the rotation the place on it.
+    fctx_set_offset(&f, c);
+    fctx_set_text_cap_height(&f, font, 13);
+    fctx_set_text_letter_spacing(&f, INT_TO_FIXED(1));
+    fctx_set_rotation(&f, 0);
+    fctx_draw_string_arc(&f, day, font, INT_TO_FIXED(radius - 18), FTextFaceUp,
+                         GTextAlignmentCenter, FTextAnchorCapMiddle);
+    fctx_set_rotation(&f, TRIG_MAX_ANGLE / 2);
+    fctx_draw_string_arc(&f, date, font, INT_TO_FIXED(radius - 18), FTextFaceUp,
+                         GTextAlignmentCenter, FTextAnchorCapMiddle);
+    fctx_end_fill(&f);
+
+    // The edge of the dial.
+    fctx_set_fill_color(&f, PBL_IF_COLOR_ELSE(GColorOrange, GColorWhite));
+    fctx_begin_fill(&f);
+    fctx_set_scale(&f, FPointOne, FPointOne);
+    fctx_draw_arc(&f, FPointZero, INT_TO_FIXED(radius - 6), INT_TO_FIXED(radius - 3), 0, TRIG_MAX_ANGLE);
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+}
+```
+
 ## Icons from SVG
 
 Draw the icon in any editor, on a 100 x 90 artboard here, and compile it:
