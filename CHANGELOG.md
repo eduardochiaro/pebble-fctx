@@ -23,8 +23,12 @@ Released together with `@pblkit/pebble-fctx-compiler` 2.0.0.  Documentation: htt
 * The compiler lives in this repository, in `pebble-fctx-compiler/`.  It reads TTF/OTF/WOFF directly, merges overlapping contours (which the even-odd fill turned into holes, seen as gray specks at stroke joins), selects glyphs with `--chars`, and compiles any `<path id>` in an SVG with its transforms.  See its [release notes](pebble-fctx-compiler/README.md#release-notes).
 
 ### Changed
-* Faster fills: `fctx_end_fill` skips empty flag words and fills runs of pixels at once instead of testing every pixel.  On the host benchmark (200x228 screen) a large circle takes 12 us instead of 94 us with anti-aliasing and 6 us instead of 82 us in black and white; a 48 px "12:34" takes 20 us instead of 31 us (AA) and 10 us instead of 21 us (BW).  Output is pixel-identical.
+* Faster fills: `fctx_end_fill` skips empty flag words and fills runs of pixels at once instead of testing every pixel.  On the host benchmark (200x228 screen) a large circle takes 12 us instead of 94 us with anti-aliasing and 6 us instead of 82 us in black and white; a 48 px "12:34" takes 20 us instead of 31 us (AA) and 10 us instead of 21 us (BW).  Output is pixel-identical.  In the emulators a whole watchface redraws 20-44% faster than with 1.6.5: see the [benchmarks](docs/memory.md#benchmarks).
 * Anti-aliased plotting reads the flag buffer's address once per edge instead of once per sub-pixel.
+* 64 bit divisions go through a small helper instead of the compiler's library routine: about 1.4 KB less code in an app, and less work per point and edge.
+* Curves are flattened to within 3/16 pixel instead of 1/8: about a quarter fewer edges in small text, a shade's difference on about 0.1 % of pixels.
+* The sine and cosine of the rotation are looked up once, not for every command of a path, and drawing text takes less stack.
+* A streamed font keeps the last few outlines in the buffer it already had, and no longer reads flash for glyphs without one (`ffont_glyph_outline` returns `NULL` for a space).
 
 ### Fixed
 * A positive color bias painted the whole bounding box of the fill, not only the shape.  Positive values now thicken the shape.

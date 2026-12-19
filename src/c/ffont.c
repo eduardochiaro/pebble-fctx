@@ -3,11 +3,20 @@
 
 // A streamed font keeps only its header, glyph index and glyph table in RAM.
 // Each outline is read from the resource into glyph_buffer when it is drawn.
+#define KEPT_GLYPHS 6
+
 typedef struct FFontStream {
     struct FFontStream* next;
     ResHandle res;
     uint32_t path_data_offset;  // where outlines start in the resource
     uint8_t* glyph_buffer;      // sized to the largest outline
+    uint16_t buffer_size;
+    uint16_t used;              // bytes of it, by the glyphs read last, end to end
+    uint16_t count;             // how many glyphs that is
+    struct {
+        FGlyph* glyph;
+        uint16_t at;
+    } kept[KEPT_GLYPHS];
     FFont font;                 // followed by the glyph index and table
 } FFontStream;
 
@@ -110,6 +119,8 @@ FFont* ffont_create_from_resource_streamed(uint32_t resource_id) {
         return NULL;
     }
     s->res = rh;
+    s->buffer_size = max;
+    s->used = s->count = 0;
     s->path_data_offset = meta_size;
     s->next = s_streams;
     s_streams = s;
@@ -135,11 +146,28 @@ FGlyph* ffont_glyph_info(FFont* font, uint16_t unicode) {
 }
 
 void* ffont_glyph_outline(FFont* font, FGlyph* glyph) {
+    if (!glyph->path_data_length) {
+        return NULL; // a space: nothing to draw
+    }
     FFontStream* s = stream_for(font);
     if (s) {
+        // A flash read takes longer than drawing the glyph: the buffer, big
+        // enough for the largest, keeps the last few smaller ones.
+        for (uint16_t k = 0; k < s->count; ++k) {
+            if (s->kept[k].glyph == glyph) {
+                return s->glyph_buffer + s->kept[k].at;
+            }
+        }
+        if (s->count == KEPT_GLYPHS || s->used + glyph->path_data_length > s->buffer_size) {
+            s->used = s->count = 0;
+        }
+        void* outline = s->glyph_buffer + s->used;
         resource_load_byte_range(s->res, s->path_data_offset + glyph->path_data_offset,
-                                 s->glyph_buffer, glyph->path_data_length);
-        return s->glyph_buffer;
+                                 outline, glyph->path_data_length);
+        s->kept[s->count].glyph = glyph;
+        s->kept[s->count++].at = s->used;
+        s->used += glyph->path_data_length;
+        return outline;
     }
     return (void*)font + ffont_metadata_size(font) + glyph->path_data_offset;
 }

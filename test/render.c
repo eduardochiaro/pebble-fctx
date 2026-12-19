@@ -868,6 +868,14 @@ int main(int argc, char** argv) {
     uint8_t buffer[64];
     CHECK(!ffont_create_from_resource(RES_V1), "v1 font loaded");
     CHECK(!ffont_create_from_resource_streamed(RES_V1), "v1 font streamed");
+    // Glyphs that fit the streamed font's buffer together are read once.
+    FFont* fresh = ffont_create_from_resource_streamed(RES_FONT);
+    uint8_t* one = ffont_glyph_outline(fresh, ffont_glyph_info(fresh, '1'));
+    uint8_t mark = one[0] ^= 0xFF; // a second read would undo this
+    ffont_glyph_outline(fresh, ffont_glyph_info(fresh, 'l'));
+    CHECK(ffont_glyph_outline(fresh, ffont_glyph_info(fresh, '1')) == one && one[0] == mark, "streamed glyph read twice");
+    CHECK(!ffont_glyph_outline(fresh, ffont_glyph_info(fresh, ' ')), "a space has an outline");
+    ffont_destroy(fresh);
     CHECK(!ffont_load_from_resource_into_buffer(RES_V1, buffer), "v1 font loaded into buffer");
 
     ffont_destroy(kern);

@@ -108,8 +108,9 @@ void* ffont_glyph_outline(FFont* font, FGlyph* glyph);
 ```
 
 The glyph's compiled path, `glyph->path_data_length` bytes, for
-[`fctx_draw_commands`](fctx.md#fctx_draw_commands). For a streamed font the
-data is valid until the next call.
+[`fctx_draw_commands`](fctx.md#fctx_draw_commands), or `NULL` for a glyph with
+no outline, such as a space. For a streamed font the data is valid until the
+next call.
 
 ### ffont_kerning
 

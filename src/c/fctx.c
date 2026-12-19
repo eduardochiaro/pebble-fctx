@@ -33,6 +33,33 @@
 static inline int32_t min32(int32_t a, int32_t b) { return a < b ? a : b; }
 static inline int32_t max32(int32_t a, int32_t b) { return a > b ? a : b; }
 
+// n / d, rounded toward zero, for quotients that fit 32 bits. Use it for every
+// 64 bit division: the / operator links libgcc's, 750 bytes of an app's RAM,
+// and nearly all of these fit the CPU's own 32 bit one.
+static __attribute__((noinline)) int32_t div64(int64_t n, int32_t d) {
+    if (n == (int32_t)n) {
+        return (int32_t)n / d;
+    }
+    uint64_t u = n < 0 ? -(uint64_t)n : (uint64_t)n;
+    uint32_t v = d < 0 ? -(uint32_t)d : (uint32_t)d;
+    uint32_t rem = (uint32_t)(u >> 32) % v, q = (uint32_t)u;
+    for (int32_t i = 0; i < 32; ++i) {
+        bool carry = rem >> 31;
+        rem = rem << 1 | q >> 31;
+        q <<= 1;
+        if (carry || rem >= v) {
+            rem -= v;
+            q |= 1;
+        }
+    }
+    return (int32_t)((n < 0) != (d < 0) ? -q : q);
+}
+
+FPoint fpoint_polar(FPoint center, int32_t angle, fixed_t r) {
+    return FPoint(center.x + div64((int64_t)sin_lookup(angle) * r, TRIG_MAX_RATIO),
+                  center.y - div64((int64_t)cos_lookup(angle) * r, TRIG_MAX_RATIO));
+}
+
 // --------------------------------------------------------------------------
 // Edge stepping, shared between BW and AA.
 // --------------------------------------------------------------------------
@@ -40,14 +67,14 @@ static inline int32_t max32(int32_t a, int32_t b) { return a > b ? a : b; }
 // Floor division for a positive denominator. 64 bit so that edges of
 // shapes far off screen do not overflow.
 static void floor_div_mod(int64_t numerator, int32_t denominator, int32_t* floor, int32_t* mod) {
-    int64_t q = numerator / denominator;
-    int64_t r = numerator % denominator;
+    int32_t q = div64(numerator, denominator);
+    int32_t r = (int32_t)(numerator - (int64_t)q * denominator);
     if (r < 0) {
         --q;
         r += denominator;
     }
-    *floor = (int32_t)q;
-    *mod = (int32_t)r;
+    *floor = q;
+    *mod = r;
 }
 
 typedef struct Edge {
@@ -61,13 +88,11 @@ typedef struct Edge {
 } Edge;
 
 // Sets up an edge from top to bottom (top->y <= bottom->y), scanning rows of
-// `scale` fixed point units: whole pixels in BW (16), sub-pixels in AA (2).
-static void edge_init(Edge* e, const FPoint* top, const FPoint* bottom, int32_t scale) {
-    int32_t mod;
-    floor_div_mod((int64_t)top->y + scale - 1, scale, &e->y, &mod);
-    int32_t yEnd;
-    floor_div_mod((int64_t)bottom->y + scale - 1, scale, &yEnd, &mod);
-    e->height = yEnd - e->y;
+// 1 << shift fixed point units: whole pixels in BW, sub-pixels in AA.
+static void edge_init(Edge* e, const FPoint* top, const FPoint* bottom, int32_t shift) {
+    int32_t scale = 1 << shift;
+    e->y = (top->y + scale - 1) >> shift;
+    e->height = ((bottom->y + scale - 1) >> shift) - e->y;
     if (e->height > 0) {
         int64_t dN = bottom->y - top->y;
         int64_t dM = bottom->x - top->x;
@@ -100,11 +125,11 @@ static void edge_skip(Edge* e, int32_t n) {
 }
 
 // Sets up the edge from a to b, skipping rows above the screen.
-static bool edge_begin(Edge* e, const FPoint* a, const FPoint* b, int32_t scale) {
+static bool edge_begin(Edge* e, const FPoint* a, const FPoint* b, int32_t shift) {
     if (a->y > b->y) {
-        edge_init(e, b, a, scale);
+        edge_init(e, b, a, shift);
     } else {
-        edge_init(e, a, b, scale);
+        edge_init(e, a, b, shift);
     }
     if (e->height > 0 && e->y < 0) {
         edge_skip(e, min32(-e->y, e->height));
@@ -138,7 +163,7 @@ static inline void plot_pixel_bw(uint8_t* data, int16_t stride, GSize size, int3
 
 static void plot_edge_bw(FContext* fctx, const FPoint* a, const FPoint* b) {
     Edge edge;
-    if (!edge_begin(&edge, a, b, FIXED_POINT_SCALE)) {
+    if (!edge_begin(&edge, a, b, FIXED_POINT_SHIFT)) {
         return;
     }
     uint8_t* data = gbitmap_get_data(fctx->flag_buffer);
@@ -429,7 +454,7 @@ static inline void plot_subpixel_aa(const FlagRows* f, int32_t x, int32_t y) {
 
 static void plot_edge_aa(FContext* fctx, const FPoint* a, const FPoint* b) {
     Edge edge;
-    if (!edge_begin(&edge, a, b, FIXED_POINT_SCALE_AA)) {
+    if (!edge_begin(&edge, a, b, FIXED_POINT_SHIFT_AA)) {
         return;
     }
     FlagRows f = flag_rows_aa(fctx);
@@ -843,7 +868,7 @@ void fctx_set_rotation(FContext* fctx, uint32_t rotation) {
 // where M is the largest second difference of the control points (L1 norm, an
 // upper bound of the Euclidean one). A loop rather than recursion: apps have
 // only 2 KB of stack on the 64 KB watches.
-#define BEZIER_TOLERANCE 2 // fixed point units: 1/8 pixel
+#define BEZIER_TOLERANCE 3 // fixed point units: 3/16 pixel
 #define BEZIER_MAX_SEGMENTS 64
 
 static void bezier(FContext* fctx, const FPoint* p0, const FPoint* p) {
@@ -857,16 +882,15 @@ static void bezier(FContext* fctx, const FPoint* p0, const FPoint* p) {
         ++n;
     }
 
-    int64_t n3 = (int64_t)n * n * n;
+    int32_t n3 = n * n * n;
     FPoint prev = *p0;
     for (int32_t i = 1; i <= n; ++i) {
         FPoint cur = *p3;
         if (i < n) {
-            int64_t t = i;
-            int64_t u = n - i;
-            int64_t b0 = u * u * u, b1 = 3 * u * u * t, b2 = 3 * u * t * t, b3 = t * t * t;
-            cur.x = (b0 * p0->x + b1 * p1->x + b2 * p2->x + b3 * p3->x) / n3;
-            cur.y = (b0 * p0->y + b1 * p1->y + b2 * p2->y + b3 * p3->y) / n3;
+            int32_t u = n - i;
+            int32_t b0 = u * u * u, b1 = 3 * u * u * i, b2 = 3 * u * i * i, b3 = i * i * i;
+            cur.x = div64((int64_t)b0 * p0->x + (int64_t)b1 * p1->x + (int64_t)b2 * p2->x + (int64_t)b3 * p3->x, n3);
+            cur.y = div64((int64_t)b0 * p0->y + (int64_t)b1 * p1->y + (int64_t)b2 * p2->y + (int64_t)b3 * p3->y, n3);
         }
         fctx_plot_edge(fctx, &prev, &cur);
         prev = cur;
@@ -891,34 +915,35 @@ static void fctx_curve_to_func(FContext* fctx, FPoint* params) {
 typedef void (*fctx_draw_cmd_func)(FContext* fctx, FPoint* params);
 
 void fctx_transform_points(FContext* fctx, uint16_t pcount, FPoint* ppoints, FPoint* tpoints, FPoint advance) {
+    // The last rotation's: the lookups are firmware calls, and this runs for
+    // every command of a path.
+    static int32_t angle, s, c = TRIG_MAX_RATIO;
+    int32_t rotation = fctx->transform_rotation;
+    if (rotation != angle) {
+        angle = rotation;
+        c = cos_lookup(rotation);
+        s = sin_lookup(rotation);
+    }
+    bool rotate = (rotation % TRIG_MAX_ANGLE) != 0;
 
-    bool rotate = (fctx->transform_rotation % TRIG_MAX_ANGLE) != 0;
-    int64_t c = cos_lookup(fctx->transform_rotation);
-    int64_t s = sin_lookup(fctx->transform_rotation);
-
-    /* transform the parameters; 64 bit so that large shapes do not overflow */
-    FPoint* src = ppoints;
-    FPoint* dst = tpoints;
-    FPoint* end = dst + pcount;
-    while (dst != end) {
-        int64_t x = (int64_t)(src->x - fctx->transform_pivot.x + advance.x) * fctx->transform_scale_to.x / fctx->transform_scale_from.x;
-        int64_t y = (int64_t)(src->y - fctx->transform_pivot.y + advance.y) * fctx->transform_scale_to.y / fctx->transform_scale_from.y;
+    /* 64 bit products so that large shapes do not overflow */
+    for (; pcount; --pcount, ++ppoints, ++tpoints) {
+        int32_t x = div64((int64_t)(ppoints->x - fctx->transform_pivot.x + advance.x) * fctx->transform_scale_to.x, fctx->transform_scale_from.x);
+        int32_t y = div64((int64_t)(ppoints->y - fctx->transform_pivot.y + advance.y) * fctx->transform_scale_to.y, fctx->transform_scale_from.y);
         if (rotate) {
-            int64_t rx = (x * c - y * s) / TRIG_MAX_RATIO;
-            y = (x * s + y * c) / TRIG_MAX_RATIO;
+            int32_t rx = div64((int64_t)x * c - (int64_t)y * s, TRIG_MAX_RATIO);
+            y = div64((int64_t)x * s + (int64_t)y * c, TRIG_MAX_RATIO);
             x = rx;
         }
-        dst->x = (fixed_t)x + fctx->transform_offset.x + fctx->subpixel_adjust;
-        dst->y = (fixed_t)y + fctx->transform_offset.y + fctx->subpixel_adjust;
-        ++src;
-        ++dst;
+        tpoints->x = x + fctx->transform_offset.x + fctx->subpixel_adjust;
+        tpoints->y = y + fctx->transform_offset.y + fctx->subpixel_adjust;
     }
 }
 
-static void exec_draw_func(FContext* fctx, FPoint advance, fctx_draw_cmd_func func, FPoint* ppoints, uint16_t pcount) {
-    FPoint tpoints[3];
-    fctx_transform_points(fctx, pcount, ppoints, tpoints, advance);
-    func(fctx, tpoints);
+// Transforms the points in place.
+static void exec_draw_func(FContext* fctx, FPoint advance, fctx_draw_cmd_func func, FPoint* points, uint16_t pcount) {
+    fctx_transform_points(fctx, pcount, points, points, advance);
+    func(fctx, points);
 }
 
 void fctx_move_to(FContext* fctx, FPoint p) {
@@ -975,8 +1000,7 @@ void fctx_draw_path(FContext* fctx, FPoint* points, uint32_t num_points) {
 // --------------------------------------------------------------------------
 
 static uint32_t isqrt64(uint64_t v) {
-    uint64_t r = 0, bit = (uint64_t)1 << 62;
-    while (bit > v) bit >>= 2;
+    uint64_t r = 0, bit = v ? (uint64_t)1 << ((63 - __builtin_clzll(v)) & ~1) : 0;
     while (bit) {
         if (v >= r + bit) {
             v -= r + bit;
@@ -1017,77 +1041,58 @@ static void outline_close(Outline* o) {
     }
 }
 
+#define TRIG_ANGLE_RADIAN 10430 // TRIG_MAX_ANGLE / 2 pi
+
 // Chords for an arc of radius r (path units) spanning `span` (trig angle),
 // each within about 1/8 pixel of the circle on screen: span (radians) times
 // sqrt(radius in pixels).
 static int32_t arc_segments(FContext* fctx, fixed_t r, int32_t span) {
-    int64_t sx = (int64_t)r * abs(fctx->transform_scale_to.x) / abs(fctx->transform_scale_from.x);
-    int64_t sy = (int64_t)r * abs(fctx->transform_scale_to.y) / abs(fctx->transform_scale_from.y);
-    uint32_t root = isqrt64(sx > sy ? sx : sy); // sqrt(r16) = 4 sqrt(px)
-    int64_t n = (int64_t)span * 6283 * root / ((int64_t)TRIG_MAX_ANGLE * 1000 * 4) + 1;
+    int32_t sx = abs(div64((int64_t)r * fctx->transform_scale_to.x, fctx->transform_scale_from.x));
+    int32_t sy = abs(div64((int64_t)r * fctx->transform_scale_to.y, fctx->transform_scale_from.y));
+    uint32_t root = isqrt64(max32(sx, sy)); // sqrt(r16) = 4 sqrt(px)
+    int32_t n = div64((int64_t)span * 6283 * root, TRIG_MAX_ANGLE * 1000 * 4) + 1;
     // ponytail: at most 128 chords per arc; past r = 400 px they exceed 1/8 px.
-    return n < 1 ? 1 : (n > 128 ? 128 : (int32_t)n);
+    return max32(1, min32(n, 128));
 }
 
 // Adds the points of an arc from a0 to a1, both ends included.
 static void outline_arc(Outline* o, FPoint c, fixed_t r, int32_t a0, int32_t a1) {
     int32_t n = arc_segments(o->fctx, r, abs(a1 - a0));
     for (int32_t i = 0; i <= n; ++i) {
-        outline_add(o, fpoint_polar(c, a0 + (int32_t)((int64_t)(a1 - a0) * i / n), r));
+        outline_add(o, fpoint_polar(c, a0 + div64((int64_t)(a1 - a0) * i, n), r));
+    }
+}
+
+// Half a turn around p in k chords, from n through u to -n.
+static void outline_cap(Outline* o, FPoint p, FPoint n, FPoint u, int32_t k) {
+    for (int32_t i = 0; i <= k; ++i) {
+        int32_t t = TRIG_MAX_ANGLE / 2 * i / k;
+        int64_t c = cos_lookup(t), s = sin_lookup(t);
+        outline_add(o, FPoint(p.x + div64(n.x * c + u.x * s, TRIG_MAX_RATIO),
+                              p.y + div64(n.y * c + u.y * s, TRIG_MAX_RATIO)));
     }
 }
 
 void fctx_draw_line(FContext* fctx, FPoint a, FPoint b, fixed_t width, FCap cap) {
     fixed_t h = width / 2;
-    if (h <= 0) {
-        return;
-    }
     int64_t dx = b.x - a.x, dy = b.y - a.y;
-    uint32_t len = isqrt64(dx * dx + dy * dy);
-    Outline o = { .fctx = fctx };
-    if (len == 0) {
-        // A dot: round and square caps still show.
-        if (cap == FCapRound) {
-            outline_arc(&o, a, h, 0, TRIG_MAX_ANGLE);
-        } else if (cap == FCapSquare) {
-            outline_add(&o, FPoint(a.x - h, a.y - h));
-            outline_add(&o, FPoint(a.x + h, a.y - h));
-            outline_add(&o, FPoint(a.x + h, a.y + h));
-            outline_add(&o, FPoint(a.x - h, a.y + h));
-        }
-        outline_close(&o);
+    int32_t len = isqrt64(dx * dx + dy * dy);
+    if (h <= 0 || (len == 0 && cap == FCapButt)) {
         return;
     }
-    // u: along the line, n: across it, both half the width long.
-    FPoint u = FPoint((fixed_t)(dx * h / len), (fixed_t)(dy * h / len));
+    // u: along the line, n: across it, both half the width long. A line of no
+    // length points up: a dot.
+    FPoint u = len ? FPoint(div64(dx * h, len), div64(dy * h, len)) : FPoint(0, -h);
     FPoint n = FPoint(-u.y, u.x);
     if (cap == FCapSquare) {
         a = FPoint(a.x - u.x, a.y - u.y);
         b = FPoint(b.x + u.x, b.y + u.y);
     }
-    outline_add(&o, FPoint(a.x + n.x, a.y + n.y));
-    outline_add(&o, FPoint(b.x + n.x, b.y + n.y));
-    if (cap == FCapRound) {
-        // Half circles around b (through b + u) and a (through a - u).
-        int32_t k = arc_segments(fctx, h, TRIG_MAX_ANGLE / 2);
-        for (int32_t i = 1; i < k; ++i) {
-            int32_t t = TRIG_MAX_ANGLE / 2 * i / k;
-            int64_t c = cos_lookup(t), s = sin_lookup(t);
-            outline_add(&o, FPoint(b.x + (fixed_t)((n.x * c + u.x * s) / TRIG_MAX_RATIO),
-                                   b.y + (fixed_t)((n.y * c + u.y * s) / TRIG_MAX_RATIO)));
-        }
-        outline_add(&o, FPoint(b.x - n.x, b.y - n.y));
-        outline_add(&o, FPoint(a.x - n.x, a.y - n.y));
-        for (int32_t i = 1; i < k; ++i) {
-            int32_t t = TRIG_MAX_ANGLE / 2 * i / k;
-            int64_t c = cos_lookup(t), s = sin_lookup(t);
-            outline_add(&o, FPoint(a.x - (fixed_t)((n.x * c + u.x * s) / TRIG_MAX_RATIO),
-                                   a.y - (fixed_t)((n.y * c + u.y * s) / TRIG_MAX_RATIO)));
-        }
-    } else {
-        outline_add(&o, FPoint(b.x - n.x, b.y - n.y));
-        outline_add(&o, FPoint(a.x - n.x, a.y - n.y));
-    }
+    // A flat end is a cap of one chord, from side to side.
+    int32_t k = (cap == FCapRound) ? arc_segments(fctx, h, TRIG_MAX_ANGLE / 2) : 1;
+    Outline o = { .fctx = fctx };
+    outline_cap(&o, b, n, u, k);
+    outline_cap(&o, a, FPoint(-n.x, -n.y), FPoint(-u.x, -u.y), k);
     outline_close(&o);
 }
 
@@ -1134,9 +1139,10 @@ static void joined_arc(FContext* fctx, FPoint center, fixed_t r, fixed_t h,
                        int32_t a0, int32_t a1, int32_t half_gap) {
     Outline o = { .fctx = fctx };
     FPoint end = fpoint_polar(center, a1, r), start = fpoint_polar(center, a0, r);
-    int64_t s = sin_lookup(half_gap);
-    fixed_t off = (fixed_t)(s * r / TRIG_MAX_RATIO); // cap center to mid-gap
-    fixed_t mid = (fixed_t)((int64_t)cos_lookup(half_gap) * r / TRIG_MAX_RATIO);
+    // In the frame of the middle of the gap: how far off it the cap's center
+    // is, and how far out.
+    FPoint gap = fpoint_polar(FPointZero, half_gap, r);
+    fixed_t off = gap.x, mid = -gap.y;
     fixed_t root = (fixed_t)isqrt64((int64_t)h * h - (int64_t)off * off);
     int32_t n = arc_segments(fctx, h, TRIG_MAX_ANGLE / 2);
     for (int32_t side = 1; side >= -1; side -= 2) { // outer, then inner
@@ -1148,7 +1154,7 @@ static void joined_arc(FContext* fctx, FPoint center, fixed_t r, fixed_t h,
         for (; i <= n; ++i) {
             int32_t t = from + side * (TRIG_MAX_ANGLE / 2 * i / n);
             if (side * (t - half_gap - TRIG_MAX_ANGLE / 4) >= 0
-                || (int64_t)sin_lookup(t - half_gap) * h / TRIG_MAX_RATIO >= off) {
+                || fpoint_polar(FPointZero, t - half_gap, h).x >= off) {
                 break;
             }
             outline_add(&o, fpoint_polar(end, a1 + t, h));
@@ -1173,7 +1179,7 @@ void fctx_draw_arc_line(FContext* fctx, FPoint center, fixed_t r, fixed_t width,
     }
     if (cap == FCapSquare) {
         // Half the width further along the circle, at each end.
-        int32_t more = (int32_t)((int64_t)h * TRIG_MAX_ANGLE * 1000 / (6283 * (int64_t)r));
+        int32_t more = div64((int64_t)h * TRIG_ANGLE_RADIAN, r);
         angle_start -= more;
         angle_end += more;
     }
@@ -1182,7 +1188,7 @@ void fctx_draw_arc_line(FContext* fctx, FPoint center, fixed_t r, fixed_t width,
         fctx_draw_arc(fctx, center, r - h, r + h, angle_start, angle_end);
         return;
     }
-    if (gap < TRIG_MAX_ANGLE / 2 && (int64_t)sin_lookup(gap / 2) * r / TRIG_MAX_RATIO < h) {
+    if (gap < TRIG_MAX_ANGLE / 2 && fpoint_polar(FPointZero, gap / 2, r).x < h) {
         joined_arc(fctx, center, r, h, angle_start, angle_end, gap / 2);
         return;
     }
@@ -1198,20 +1204,13 @@ void fctx_draw_arc_line(FContext* fctx, FPoint center, fixed_t r, fixed_t width,
 void fctx_draw_round_rect(FContext* fctx, FRect rect, fixed_t radius) {
     fixed_t x0 = rect.origin.x, y0 = rect.origin.y;
     fixed_t x1 = x0 + rect.size.w, y1 = y0 + rect.size.h;
-    fixed_t r = min32(radius, min32(abs(rect.size.w), abs(rect.size.h)) / 2);
+    fixed_t r = max32(0, min32(radius, min32(abs(rect.size.w), abs(rect.size.h)) / 2));
     Outline o = { .fctx = fctx };
-    if (r <= 0) {
-        outline_add(&o, FPoint(x0, y0));
-        outline_add(&o, FPoint(x1, y0));
-        outline_add(&o, FPoint(x1, y1));
-        outline_add(&o, FPoint(x0, y1));
-    } else {
-        int32_t q = TRIG_MAX_ANGLE / 4;
-        outline_arc(&o, FPoint(x1 - r, y0 + r), r, 0, q);         // top right
-        outline_arc(&o, FPoint(x1 - r, y1 - r), r, q, 2 * q);     // bottom right
-        outline_arc(&o, FPoint(x0 + r, y1 - r), r, 2 * q, 3 * q); // bottom left
-        outline_arc(&o, FPoint(x0 + r, y0 + r), r, 3 * q, 4 * q); // top left
-    }
+    int32_t q = TRIG_MAX_ANGLE / 4;
+    outline_arc(&o, FPoint(x1 - r, y0 + r), r, 0, q);         // top right
+    outline_arc(&o, FPoint(x1 - r, y1 - r), r, q, 2 * q);     // bottom right
+    outline_arc(&o, FPoint(x0 + r, y1 - r), r, 2 * q, 3 * q); // bottom left
+    outline_arc(&o, FPoint(x0 + r, y0 + r), r, 3 * q, 4 * q); // top left
     outline_close(&o);
 }
 
@@ -1373,7 +1372,7 @@ static fixed_t spacing_units(FContext* fctx) {
     if (!fctx->text_letter_spacing || !fctx->transform_scale_to.x) {
         return 0;
     }
-    return (int64_t)fctx->text_letter_spacing * fctx->transform_scale_from.x / fctx->transform_scale_to.x;
+    return div64((int64_t)fctx->text_letter_spacing * fctx->transform_scale_from.x, fctx->transform_scale_to.x);
 }
 
 // The circle a line of text runs along.
@@ -1387,49 +1386,43 @@ typedef struct {
 // Turns the context to draw at x (font units along the line) on the circle.
 // Not inlined: its stack would stay in use under every glyph drawn.
 static __attribute__((noinline)) void text_arc_place(FContext* fctx, const TextArc* arc, fixed_t x) {
-    int64_t turn = (int64_t)x * fctx->transform_scale_to.x * TRIG_MAX_ANGLE * 1000
-                 / ((int64_t)fctx->transform_scale_from.x * arc->r * 6283);
-    int32_t a = arc->angle + arc->dir * (int32_t)turn;
+    // Pixels along the circle (8 bits finer than fixed point), then the angle.
+    int32_t along = div64((int64_t)x * fctx->transform_scale_to.x * 256, fctx->transform_scale_from.x);
+    int32_t a = arc->angle + arc->dir * div64((int64_t)along * TRIG_ANGLE_RADIAN / 256, arc->r);
     fctx->transform_offset = fpoint_polar(arc->center, a, arc->r);
     fctx->transform_rotation = arc->dir > 0 ? a : a + TRIG_MAX_ANGLE / 2;
 }
+// What the lines of a text share.
+typedef struct {
+    FFont* font;
+    fixed_t spacing;
+    fixed_t y;
+} TextRun;
 
-// Walks one line of text, up to a '\n' or the end: returns its width in font
-// units (kerning and letter spacing included) and, when draw is set, draws it
-// at advance, along arc if there is one. *next is the start of the next line,
-// or NULL after the last.
-static fixed_t text_line(FContext* fctx, const char* text, FFont* font, fixed_t spacing,
-                         bool draw, FPoint advance, const TextArc* arc, const char** next) {
+// The next glyph of the line at *text, NULL at its end: *text is then on the
+// '\n' or the terminator. Moves *x, in font units, past prev and the gap.
+static __attribute__((noinline)) FGlyph* next_glyph(const TextRun* run, const char** text, FGlyph* prev, fixed_t* x) {
     uint16_t code_point;
     uint16_t decode_state = 0;
-    FGlyph* prev = NULL;
-    fixed_t x = 0;
-    const char* p;
-    for (p = text; *p && *p != '\n'; ++p) {
-        if (0 == utf8_decode_byte(*p, &decode_state, &code_point)) {
-            FGlyph* glyph = ffont_glyph_info(font, code_point);
-            if (glyph) {
-                if (prev) {
-                    x += ffont_kerning(font, prev, glyph) + spacing;
-                }
-                prev = glyph;
-                if (draw) {
-                    void* path_data = ffont_glyph_outline(font, glyph);
-                    if (path_data) {
-                        FPoint at = FPoint(advance.x + x, advance.y);
-                        if (arc) {
-                            // Each glyph stands on the circle at its middle.
-                            text_arc_place(fctx, arc, at.x + glyph->horiz_adv_x / 2);
-                            at.x = -glyph->horiz_adv_x / 2;
-                        }
-                        fctx_draw_commands(fctx, at, path_data, glyph->path_data_length);
-                    }
-                }
-                x += glyph->horiz_adv_x;
-            }
+    FGlyph* glyph = NULL;
+    while (!glyph && **text && **text != '\n') {
+        if (0 == utf8_decode_byte(*(*text)++, &decode_state, &code_point)) {
+            glyph = ffont_glyph_info(run->font, code_point);
         }
     }
-    *next = *p ? p + 1 : NULL;
+    if (prev) {
+        *x += prev->horiz_adv_x + (glyph ? ffont_kerning(run->font, prev, glyph) + run->spacing : 0);
+    }
+    return glyph;
+}
+
+// The width of the line at *text in font units; *text is then at its end.
+static fixed_t line_width(const TextRun* run, const char** text) {
+    fixed_t x = 0;
+    FGlyph* glyph = NULL;
+    do {
+        glyph = next_glyph(run, text, glyph, &x);
+    } while (glyph);
     return x;
 }
 
@@ -1437,15 +1430,12 @@ fixed_t fctx_string_width(FContext* fctx, const char* text, FFont* font) {
     if (!font || !text) {
         return 0;
     }
-    fixed_t spacing = spacing_units(fctx);
+    TextRun run = { .font = font, .spacing = spacing_units(fctx) };
     fixed_t widest = 0;
-    for (const char* line = text; line;) {
-        fixed_t w = text_line(fctx, line, font, spacing, false, FPointZero, NULL, &line);
-        if (w > widest) {
-            widest = w;
-        }
-    }
-    return (int64_t)widest * fctx->transform_scale_to.x / fctx->transform_scale_from.x;
+    do {
+        widest = max32(widest, line_width(&run, &text));
+    } while (*text++);
+    return div64((int64_t)widest * fctx->transform_scale_to.x, fctx->transform_scale_from.x);
 }
 
 fixed_t ffont_string_width(FFont* font, const char* text, int16_t cap_height) {
@@ -1459,7 +1449,7 @@ int16_t ffont_fit_cap_height(FFont* font, const char* text, int16_t cap_height, 
         return 0;
     }
     fixed_t width = ffont_string_width(font, text, cap_height);
-    return (width > max_width) ? (int16_t)((int64_t)cap_height * max_width / width) : cap_height;
+    return (width > max_width) ? (int16_t)div64((int64_t)cap_height * max_width, width) : cap_height;
 }
 
 // Where the first baseline goes, in font units up from the offset. Lines are
@@ -1480,7 +1470,7 @@ static fixed_t first_baseline(FFont* font, FTextAnchor anchor, int32_t breaks) {
 // The radius for a line whose baseline is up font units above the first one's
 // place: each line has a circle of its own, so that all are spaced alike.
 static __attribute__((noinline)) fixed_t line_radius(FContext* fctx, fixed_t r, fixed_t up) {
-    return r + (fixed_t)((int64_t)up * fctx->transform_scale_to.x / fctx->transform_scale_from.x);
+    return r + div64((int64_t)up * fctx->transform_scale_to.x, fctx->transform_scale_from.x);
 }
 
 // Draws every line of text, straight or along arc (whose radius it changes).
@@ -1490,22 +1480,50 @@ static void draw_text(FContext* fctx, const char* text, FFont* font, TextArc* ar
     for (const char* p = text; *p; ++p) {
         breaks += (*p == '\n');
     }
-    fixed_t spacing = spacing_units(fctx);
-    fixed_t y = first_baseline(font, anchor, breaks);
-    fixed_t y_one = first_baseline(font, anchor, 0);
-    fixed_t r = arc ? arc->r : 0;
-    for (const char* line = text; line; y -= font->ascent - font->descent) {
-        const char* next;
+    TextRun run = { font, spacing_units(fctx), first_baseline(font, anchor, breaks) };
+    fixed_t r = 0, up = 0; // the circle's radius, and how far above it the line is
+    if (arc) {
+        r = arc->r;
+        up = run.y;
+        run.y = first_baseline(font, anchor, 0);
+        up -= run.y;
+    }
+    // The flash read of a streamed font's outline runs on top of this function:
+    // keep its stack small.
+    for (;;) {
         fixed_t x = 0;
         if (alignment != GTextAlignmentLeft) {
-            fixed_t w = text_line(fctx, line, font, spacing, false, FPointZero, NULL, &next);
-            x = (alignment == GTextAlignmentRight) ? -w : -w / 2;
+            const char* line = text;
+            x = -line_width(&run, &line);
+            if (alignment != GTextAlignmentRight) {
+                x /= 2;
+            }
         }
         if (arc) {
-            arc->r = line_radius(fctx, r, arc->dir * (y - y_one));
+            arc->r = line_radius(fctx, r, arc->dir * up);
         }
-        // Past the center there is no circle: skip the line.
-        text_line(fctx, line, font, spacing, !arc || arc->r > 0, FPoint(x, arc ? y_one : y), arc, &line);
+        FGlyph* glyph = NULL;
+        while ((glyph = next_glyph(&run, &text, glyph, &x))) {
+            // Past the center there is no circle: skip the line.
+            void* path_data = (arc && arc->r <= 0) ? NULL : ffont_glyph_outline(font, glyph);
+            if (!path_data) {
+                continue;
+            }
+            FPoint at = FPoint(x, run.y);
+            if (arc) {
+                // Each glyph stands on the circle at its middle.
+                text_arc_place(fctx, arc, x + glyph->horiz_adv_x / 2);
+                at.x = -glyph->horiz_adv_x / 2;
+            }
+            fctx_draw_commands(fctx, at, path_data, glyph->path_data_length);
+        }
+        if (!*text++) {
+            return;
+        }
+        up -= font->ascent - font->descent;
+        if (!arc) {
+            run.y -= font->ascent - font->descent;
+        }
     }
 }
 

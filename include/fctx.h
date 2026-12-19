@@ -50,10 +50,7 @@ static inline GPoint gpoint_add(GPoint a, GPoint b) {
 }
 
 // The point r from center at a trig angle: 0 at 12 o'clock, clockwise.
-static inline FPoint fpoint_polar(FPoint center, int32_t angle, fixed_t r) {
-	return FPoint(center.x + (fixed_t)((int64_t)sin_lookup(angle) * r / TRIG_MAX_RATIO),
-	              center.y - (fixed_t)((int64_t)cos_lookup(angle) * r / TRIG_MAX_RATIO));
-}
+FPoint fpoint_polar(FPoint center, int32_t angle, fixed_t r);
 
 typedef struct FSize {
     fixed_t w;
