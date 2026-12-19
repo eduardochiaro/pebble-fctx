@@ -1,42 +1,7 @@
 {
-  "name": "@pblkit/pebble-fctx",
-  "description": "Anti-aliased vector drawing and scalable fonts for Pebble watches.",
-  "author": "JR Mobley",
-  "version": "2.0.0",
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/eduardochiaro/pebble-fctx.git"
-  },
-  "files": [
-    "dist.zip",
-    "CHANGELOG.md"
-  ],
+  "private": true,
   "scripts": {
     "test": "make -C test && node test/check-docs.js && npm --prefix pebble-fctx-compiler test",
     "docs": "docker run --rm -it -p 4000:4000 -v \"$PWD/docs\":/site -v pebble-fctx-gems:/usr/local/bundle -w /site ruby:3.3 bash -c \"bundle install --quiet && bundle exec jekyll serve --host 0.0.0.0 --force_polling\""
-  },
-  "keywords": [
-    "pebble-package"
-  ],
-  "dependencies": {
-    "pebble-utf8": "^1.0.4"
-  },
-  "pebble": {
-    "projectType": "package",
-    "sdkVersion": "3",
-    "targetPlatforms": [
-      "aplite",
-      "basalt",
-      "chalk",
-      "diorite",
-      "emery",
-      "flint",
-      "gabbro"
-    ],
-    "resources": {
-      "media": []
-    }
-  },
-  "homepage": "https://eduardochiaro.github.io/pebble-fctx/"
+  }
 }

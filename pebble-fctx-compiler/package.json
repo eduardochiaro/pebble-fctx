@@ -13,7 +13,8 @@
     "fctx-compiler": "./fctx-compiler.js"
   },
   "files": [
-    "fctx-compiler.js"
+    "fctx-compiler.js",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "test": "node test.js"

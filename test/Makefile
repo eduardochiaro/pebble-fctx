@@ -8,8 +8,8 @@
 
 CC ?= cc
 CFLAGS ?= -std=gnu11 -O1 -g -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-pointer-arith -fsanitize=address,undefined -fno-sanitize-recover=undefined
-SRC = ../src/c/fctx.c ../src/c/ffont.c ../src/c/fpath.c stub/pebble.c render.c
-DEPS = $(SRC) recipes.c ../include/fctx.h ../include/ffont.h ../include/fpath.h stub/pebble.h
+SRC = ../pebble-fctx/src/c/fctx.c ../pebble-fctx/src/c/ffont.c ../pebble-fctx/src/c/fpath.c stub/pebble.c render.c
+DEPS = $(SRC) recipes.c ../pebble-fctx/include/fctx.h ../pebble-fctx/include/ffont.h ../pebble-fctx/include/fpath.h stub/pebble.h
 OUT = out
 VARIANTS = color color8x8 bw
 
@@ -34,15 +34,15 @@ $(OUT)/hashes.txt: $(VARIANTS:%=$(OUT)/render_%) ../fctx-test/resources/nunito.f
 
 $(OUT)/render_%: $(DEPS)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(FLAGS_$*) -Istub -I../include $(SRC) -o $@ -lz -lm
+	$(CC) $(CFLAGS) $(FLAGS_$*) -Istub -I../pebble-fctx/include $(SRC) -o $@ -lz -lm
 
-FCTX ?= ../src/c/fctx.c
+FCTX ?= ../pebble-fctx/src/c/fctx.c
 bench: $(VARIANTS:%=bench-%)
 
 bench-%:
 	@mkdir -p $(OUT)
-	@$(CC) -std=gnu11 -O2 -Wno-pointer-arith $(FLAGS_$*) -Istub -I../include \
-		$(FCTX) ../src/c/ffont.c stub/pebble.c bench.c -o $(OUT)/bench_$* -lm
+	@$(CC) -std=gnu11 -O2 -Wno-pointer-arith $(FLAGS_$*) -Istub -I../pebble-fctx/include \
+		$(FCTX) ../pebble-fctx/src/c/ffont.c stub/pebble.c bench.c -o $(OUT)/bench_$* -lm
 	@echo "$*:" && ./$(OUT)/bench_$*
 
 COMPILER = node ../pebble-fctx-compiler/fctx-compiler.js

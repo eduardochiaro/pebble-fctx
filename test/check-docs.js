@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Keeps the docs site in step with the code (run by npm test):
-// - every function declared in include/*.h has a heading in docs/api/;
+// - every function declared in pebble-fctx/include/*.h has a heading in docs/api/;
 // - every recipe in docs/recipes.md is the code in test/recipes.c;
 // - every relative link and image in docs/ points at a file that exists.
 'use strict';
@@ -25,8 +25,8 @@ const headings = markdownFiles(path.join(docs, 'api'))
     .flatMap((f) => fs.readFileSync(f, 'utf8').split('\n'))
     .filter((l) => l.startsWith('#'))
     .join('\n');
-for (const h of fs.readdirSync(path.join(root, 'include'))) {
-    for (const line of read(`include/${h}`).split('\n')) {
+for (const h of fs.readdirSync(path.join(root, 'pebble-fctx/include'))) {
+    for (const line of read(`pebble-fctx/include/${h}`).split('\n')) {
         if (!/^[A-Za-z]/.test(line) || /^(typedef|#)/.test(line)) continue;
         const m = line.match(/\b([a-z][a-z0-9_]*)\s*\(/);
         if (m && !new RegExp(`\\b${m[1]}\\b`).test(headings)) {

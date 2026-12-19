@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "vendor": "mkdir -p vendor && npm pack .. --pack-destination vendor"
+    "vendor": "mkdir -p vendor && npm pack ../pebble-fctx --pack-destination vendor"
   },
   "dependencies": {
     "@pblkit/pebble-fctx": "file:vendor/pblkit-pebble-fctx-2.0.0.tgz"
