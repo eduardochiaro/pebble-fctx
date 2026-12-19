@@ -51,8 +51,8 @@ times. That is what makes a hole in a ring (the inner circle cancels the
 outer one), and it also means **two shapes that overlap within one fill
 leave a hole where they overlap**.
 
-When shapes of one color overlap, like the hands of a clock or the round
-ends of a progress ring, give each its own fill. Shapes that do not touch can
+When shapes of one color overlap, like the hands of a clock, give each its
+own fill. Shapes that do not touch can
 share one.
 
 Fonts are designed for the other common rule, nonzero, under which overlaps
@@ -88,15 +88,17 @@ drawing text, reset it before drawing shapes:
 fctx_set_scale(&f, FPointOne, FPointOne);
 ```
 
-`fctx_plot_edge` and `fctx_plot_circle` are the exception: they take screen
-coordinates and ignore the transform.
+`fctx_plot_edge` and `fctx_plot_circle` are the exception: they ignore the
+transform.
 
 ## Screen coordinates
 
-fctx draws straight into the frame buffer, in screen coordinates. It does
-not know which layer is being drawn: a layer's position and its clipping do
-not apply. Use full-screen layers, or convert with
-`layer_convert_point_to_screen`. To limit drawing to part of the screen, use
+fctx draws straight into the frame buffer. A context from `fctx_init_context`
+uses screen coordinates: it does not know which layer is being drawn, so a
+layer's position and its clipping do not apply. In a layer that does not
+cover the screen, use
+[`fctx_init_context_layer`](api/fctx.md#fctx_init_context_layer) instead:
+(0, 0) is then the layer's origin. To limit drawing to part of the screen, use
 `fctx_init_context_rect` (see [Memory](memory.md#draw-into-a-rectangle)).
 
 On round watches (chalk, and gabbro), the frame buffer is a circle: fctx

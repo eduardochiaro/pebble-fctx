@@ -392,6 +392,80 @@ static void scene_lines(GContext* ctx, GSize s) {
     fctx_deinit_context(&f);
 }
 
+static void scene_arc_lines(GContext* ctx, GSize s) {
+    int cx = s.w / 2;
+    FContext f;
+    fctx_init_context(&f, ctx);
+    fctx_begin_fill(&f);
+
+    // Butt, round and square caps over the same 3/4 turn, wrapping past 12.
+    FCap caps[3] = { FCapButt, FCapRound, FCapSquare };
+    GColor colors[3] = { GColorRed, GColorGreen, GColorCyan };
+    for (int i = 0; i < 3; i++) {
+        fill(&f, colors[i]);
+        fctx_draw_arc_line(&f, FPointI(cx - 42 + 42 * i, 34), INT_TO_FIXED(14), INT_TO_FIXED(8),
+                           TRIG_MAX_ANGLE * 5 / 8, TRIG_MAX_ANGLE * 3 / 8, caps[i]);
+    }
+    // Round caps apart, meeting, nearly closed, closed.
+    int32_t percent[4] = { 70, 88, 94, 100 };
+    fill(&f, GColorOrange);
+    for (int i = 0; i < 4; i++) {
+        fctx_draw_arc_line(&f, FPointI(cx - 48 + 32 * i, 76), INT_TO_FIXED(10), INT_TO_FIXED(8),
+                           0, TRIG_MAX_ANGLE * percent[i] / 100, FCapRound);
+    }
+    // No length: nothing, a dot, a square. Then a line as wide as it can be.
+    fill(&f, GColorYellow);
+    for (int i = 0; i < 3; i++) {
+        fctx_draw_arc_line(&f, FPointI(cx - 48 + 24 * i, 124), INT_TO_FIXED(16), INT_TO_FIXED(8), 0, 0, caps[i]);
+    }
+    fctx_draw_arc_line(&f, FPointI(cx + 36, 116), INT_TO_FIXED(8), INT_TO_FIXED(99), 0, TRIG_MAX_ANGLE / 4, FCapRound);
+    // Through the transform: 2x, rotated.
+    fill(&f, GColorMagenta);
+    fctx_set_scale(&f, FPointI(1, 1), FPointI(2, 2));
+    fctx_set_rotation(&f, -TRIG_MAX_ANGLE / 8);
+    fctx_set_offset(&f, FPointI(cx, s.h - 8));
+    fctx_draw_arc_line(&f, FPointZero, INT_TO_FIXED(12), INT_TO_FIXED(3), 0, TRIG_MAX_ANGLE / 4, FCapRound);
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+}
+
+// A frame around the layer's edge and text in its middle, in its coordinates.
+static void draw_panel(GContext* ctx, const Layer* layer, GColor c) {
+    FContext f;
+    CHECK(fctx_init_context_layer(&f, ctx, layer), "init layer");
+    int w = layer->bounds.size.w, h = layer->bounds.size.h;
+    fctx_set_fill_color(&f, c);
+    fctx_begin_fill(&f);
+    fctx_draw_round_rect(&f, (FRect){ FPointZero, { INT_TO_FIXED(w), INT_TO_FIXED(h) } }, INT_TO_FIXED(8));
+    fctx_draw_round_rect(&f, (FRect){ FPointI(2, 2), { INT_TO_FIXED(w - 4), INT_TO_FIXED(h - 4) } }, INT_TO_FIXED(6));
+    text(&f, "12:34", FPointI(w / 2, h / 2), 14, GTextAlignmentCenter, FTextAnchorCapMiddle);
+    circle(&f, FPointI(10, 10), INT_TO_FIXED(4)); // plotting too
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+}
+
+static void scene_layer(GContext* ctx, GSize s) {
+    int cx = s.w / 2;
+    Layer root = { NULL, GRect(0, 0, s.w, s.h), GRect(0, 0, s.w, s.h) };
+    Layer group = { &root, GRect(cx - 50, 20, 100, 120), GRect(0, 0, 100, 120) };
+    Layer panel = { &group, GRect(10, 6, 80, 34), GRect(0, 0, 80, 34) };
+    draw_panel(ctx, &panel, GColorCyan);
+    // Scrolled 20 px down: the top of its 60 px is above the frame, clipped.
+    Layer scrolled = { &group, GRect(10, 50, 80, 34), GRect(0, -20, 80, 60) };
+    draw_panel(ctx, &scrolled, GColorOrange);
+    // Hanging off the left edge of the screen.
+    Layer edge = { &root, GRect(-30, s.h / 2 + 24, 80, 34), GRect(0, 0, 80, 34) };
+    draw_panel(ctx, &edge, GColorGreen);
+
+    FContext f;
+    CHECK(fctx_init_context_layer(&f, ctx, &panel), "init layer");
+    CHECK(f.flag_bounds.size.w == 80 && f.flag_bounds.size.h == 34, "layer buffer %dx%d",
+          f.flag_bounds.size.w, f.flag_bounds.size.h);
+    fctx_deinit_context(&f);
+    Layer off = { &root, GRect(s.w, 0, 20, 20), GRect(0, 0, 20, 20) };
+    CHECK(!fctx_init_context_layer(&f, ctx, &off), "init layer off screen");
+}
+
 #include "recipes.c"
 
 static void scene_recipe_analog_clock(GContext* ctx, GSize s) {
@@ -427,6 +501,8 @@ static const struct { const char* name; Scene draw; } k_scenes[] = {
     { "kerning", scene_kerning },
     { "shapes", scene_shapes },
     { "lines", scene_lines },
+    { "arc-lines", scene_arc_lines },
+    { "layer", scene_layer },
     { "recipe-analog-clock", scene_recipe_analog_clock },
     { "recipe-progress-ring", scene_recipe_progress_ring },
     { "recipe-digital-clock", scene_recipe_digital_clock },
@@ -507,6 +583,50 @@ static void write_png(const char* path, const uint8_t* px, GSize s) {
     fclose(f);
     free(raw);
     free(z);
+}
+
+// --------------------------------------------------------------------------
+
+// An arc with round caps is the butt arc and a dot at each end, each in its
+// own fill: no hole, whatever the gap between the ends.
+static void check_arc_line(int r, int width, int32_t start, int32_t span) {
+    GSize s = GSize(144, 144);
+    FPoint c = FPointI(72, 72);
+    uint8_t* px[2];
+    for (int pass = 0; pass < 2; pass++) {
+        GContext* ctx = stub_screen_create(s, false, PBL_IF_COLOR_ELSE(0xC0, 0));
+        FContext f;
+        fctx_init_context(&f, ctx);
+        fctx_begin_fill(&f);
+        if (pass == 0) {
+            fctx_draw_arc_line(&f, c, INT_TO_FIXED(r), INT_TO_FIXED(width), start, start + span, FCapRound);
+        } else {
+            fctx_draw_arc(&f, c, INT_TO_FIXED(r) - INT_TO_FIXED(width) / 2, INT_TO_FIXED(r) + INT_TO_FIXED(width) / 2,
+                          start, start + span);
+            for (int i = 0; i < 2; i++) {
+                fill(&f, GColorWhite);
+                FPoint p = fpoint_polar(c, start + i * span, INT_TO_FIXED(r));
+                fctx_draw_line(&f, p, p, INT_TO_FIXED(width), FCapRound);
+            }
+        }
+        fctx_end_fill(&f);
+        fctx_deinit_context(&f);
+        px[pass] = screen_pixels(ctx, s);
+        stub_screen_destroy(ctx);
+    }
+    // Edge pixels may round differently; none may go from empty to full (on BW
+    // every difference is that, so only their number counts).
+    int wrong = 0, differ = 0;
+    for (int i = 0; i < s.w * s.h; i++) {
+        int d = abs((px[0][i] & 3) - (px[1][i] & 3));
+        wrong += d > PBL_IF_COLOR_ELSE(2, 3);
+        differ += d > 0;
+    }
+    // Blending three fills darkens or lightens the seams a little.
+    CHECK(wrong == 0 && differ <= 5 * width + 16, "arc line r %d width %d start %d span %d: %d wrong, %d differ",
+          r, width, (int)start, (int)span, wrong, differ);
+    free(px[0]);
+    free(px[1]);
 }
 
 // --------------------------------------------------------------------------
@@ -595,6 +715,24 @@ int main(int argc, char** argv) {
     CHECK(abs(fctx_string_width(&f, "1", ram) - fctx_string_width(&f, "1\n1", ram)) == 0, "spacing per line");
     fctx_set_text_letter_spacing(&f, 0);
 
+    // Measuring without a context agrees with measuring in one.
+    for (int px = 5; px <= 60; px += 11) {
+        fctx_set_text_cap_height(&f, ram, px);
+        CHECK(ffont_string_width(ram, "12:34", px) == fctx_string_width(&f, "12:34", ram), "width at %d px", px);
+        fctx_set_text_cap_height(&f, kern, px);
+        CHECK(ffont_string_width(kern, "AVA\nTo", px) == fctx_string_width(&f, "AVA\nTo", kern), "kerned width at %d px", px);
+    }
+    CHECK(ffont_string_width(NULL, "12", 20) == 0 && ffont_string_width(ram, NULL, 20) == 0, "width of nothing");
+    for (int room = 1; room <= 200; room += 7) {
+        int16_t cap = ffont_fit_cap_height(ram, "12:34", 48, INT_TO_FIXED(room));
+        CHECK(ffont_string_width(ram, "12:34", cap) <= INT_TO_FIXED(room), "%d px does not fit in %d", cap, room);
+        CHECK(cap == 48 || ffont_string_width(ram, "12:34", cap + 1) >= INT_TO_FIXED(room), "%d px is not the largest in %d", cap, room);
+    }
+    CHECK(ffont_fit_cap_height(ram, "", 48, FIX1) == 48 && ffont_fit_cap_height(ram, "1", 48, 0) == 0, "fit limits");
+
+    FPoint east = fpoint_polar(FPointI(10, 20), TRIG_MAX_ANGLE / 4, INT_TO_FIXED(3000));
+    CHECK(abs(east.x - INT_TO_FIXED(3010)) <= 1 && abs(east.y - INT_TO_FIXED(20)) <= 1, "polar %d %d", (int)east.x, (int)east.y);
+
     // Kerning: pairs from fixtures/kern.svg, k * 72 / 1000 * 16, rounded.
     FGlyph* A = ffont_glyph_info(kern, 'A');
     FGlyph* V = ffont_glyph_info(kern, 'V');
@@ -611,6 +749,16 @@ int main(int argc, char** argv) {
     CHECK(fctx_string_width(&f, "AA", kern) == 2 * A->horiz_adv_x * 100 / 72, "unkerned width");
     fctx_deinit_context(&f);
     stub_screen_destroy(ctx);
+
+#ifdef PBL_COLOR
+    fctx_enable_aa(true);
+#endif
+    int sizes[4][2] = { { 60, 12 }, { 50, 3 }, { 30, 40 }, { 20, 40 } };
+    for (int i = 0; i < 4; i++) {
+        for (int deg = 0; deg < 360; deg += 1) {
+            check_arc_line(sizes[i][0], sizes[i][1], TRIG_MAX_ANGLE * (deg % 7) / 7, TRIG_MAX_ANGLE * deg / 360);
+        }
+    }
 
     // A v1 font (fctx 1.x) is refused by every loader.
     uint8_t buffer[64];

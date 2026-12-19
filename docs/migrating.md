@@ -81,7 +81,7 @@ tightly. `fctx_string_width` agrees with what is drawn.
 
 ## Structs
 
-`FContext` gained a field (`text_letter_spacing`) and `FFont` and `FGlyph`
+`FContext` gained fields (`text_letter_spacing`, `flag_origin`) and `FFont` and `FGlyph`
 changed layout. Code that uses the functions, or reads font metrics such as
 `font->ascent`, compiles as before. Code that walked the font's tables by
 hand must use [`ffont_glyph_info`](api/ffont.md#ffont_glyph_info) and
@@ -95,7 +95,16 @@ Worth replacing hand-made code with:
   rectangles built from points.
 - [`fctx_draw_arc`](api/fctx.md#fctx_draw_arc) instead of two concentric
   `fctx_plot_circle` calls for rings, and for partial rings.
+- [`fctx_draw_arc_line`](api/fctx.md#fctx_draw_arc_line) for rings and gauges
+  with round ends.
 - [`fctx_draw_round_rect`](api/fctx.md#fctx_draw_round_rect).
+- [`fctx_init_context_layer`](api/fctx.md#fctx_init_context_layer) instead of
+  adding the layer's position to every offset.
+- [`ffont_string_width`](api/ffont.md#ffont_string_width) and
+  [`ffont_fit_cap_height`](api/ffont.md#ffont_fit_cap_height) instead of a
+  context made only to measure text.
+- [`fpoint_polar`](api/fctx.md#fpoint_polar) instead of your own sine and
+  cosine.
 - [`fctx_set_text_letter_spacing`](api/fctx.md#fctx_set_text_letter_spacing)
   and `\n` in text.
 

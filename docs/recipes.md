@@ -83,9 +83,8 @@ static void draw_clock(GContext* ctx, GRect bounds, int hour, int minute) {
 
 ## Progress ring
 
-A gray track with the progress drawn over it. The round ends are dots (lines
-of zero length with round caps) placed by rotating to the start and end of
-the arc. They overlap the arc, so they are a fill of their own.
+A gray track with the progress drawn over it. `fctx_draw_arc_line` rounds the
+ends, and joins them when the ring is nearly full.
 
 <p class="screens">
 <img src="images/color-rect-recipe-progress-ring.png" alt="Progress ring at 70 percent, on a rectangular color screen">
@@ -114,24 +113,14 @@ static void draw_progress(GContext* ctx, GRect bounds, FFont* font, int percent)
 
     fctx_set_fill_color(&f, PBL_IF_COLOR_ELSE(GColorGreen, GColorWhite));
     fctx_begin_fill(&f);
-    fctx_draw_arc(&f, c, INT_TO_FIXED(outer - width), INT_TO_FIXED(outer), 0, end);
-    fctx_end_fill(&f);
-
-    // Round ends: a dot (a zero-length line with round caps) at each end of
-    // the arc. They overlap it, so they get their own fill.
-    fctx_begin_fill(&f);
-    fctx_set_offset(&f, c);
-    FPoint mid = FPointI(0, width / 2 - outer);
-    fctx_draw_line(&f, mid, mid, INT_TO_FIXED(width), FCapRound);
-    fctx_set_rotation(&f, end);
-    fctx_draw_line(&f, mid, mid, INT_TO_FIXED(width), FCapRound);
+    fctx_draw_arc_line(&f, c, INT_TO_FIXED(outer - width / 2), INT_TO_FIXED(width), 0, end, FCapRound);
     fctx_end_fill(&f);
 
     char text[8];
     snprintf(text, sizeof(text), "%d", percent);
     fctx_set_fill_color(&f, GColorWhite);
     fctx_begin_fill(&f);
-    fctx_set_rotation(&f, 0);
+    fctx_set_offset(&f, c);
     fctx_set_text_cap_height(&f, font, 20);
     fctx_draw_string(&f, text, font, GTextAlignmentCenter, FTextAnchorCapMiddle);
     fctx_end_fill(&f);
@@ -141,8 +130,8 @@ static void draw_progress(GContext* ctx, GRect bounds, FFont* font, int percent)
 
 ## Digital clock
 
-The time as large as fits the screen: measure it at the largest size, and
-scale down if it is too wide. Text is centered on its capitals
+The time as large as fits the screen: `ffont_fit_cap_height` shrinks the
+size if the text is too wide. Text is centered on its capitals
 (`FTextAnchorCapMiddle`), so digits sit in the visual middle. The date is
 small and spaced out with letter spacing.
 
@@ -165,10 +154,7 @@ static void draw_time(GContext* ctx, GRect bounds, FFont* font, const char* time
     fctx_begin_fill(&f);
 
     // The width of the time sets its size: as large as fits, at most 40 px.
-    fctx_set_text_cap_height(&f, font, 40);
-    fixed_t width = fctx_string_width(&f, time, font);
-    fixed_t room = INT_TO_FIXED(bounds.size.w - 16);
-    int cap = (width > room) ? (int)(40 * room / width) : 40;
+    int cap = ffont_fit_cap_height(font, time, 40, INT_TO_FIXED(bounds.size.w - 16));
     fctx_set_text_cap_height(&f, font, cap);
     fctx_set_offset(&f, FPointI(c.x, c.y));
     fctx_draw_string(&f, time, font, GTextAlignmentCenter, FTextAnchorCapMiddle);
@@ -248,8 +234,9 @@ buffer is that size, its fills only walk that area, and nothing outside it is
 touched. Here it draws a seconds bar under the time (the time is the digital
 clock above). To redraw only the bar each second, draw it from a layer that
 covers the bar, and mark that layer dirty in a `SECOND_UNIT` tick handler.
-Pass it the screen's bounds, not the small layer's: fctx draws in screen
-coordinates.
+Pass it the screen's bounds, not the small layer's: this context draws in
+screen coordinates (`fctx_init_context_layer` makes one that draws in the
+layer's).
 
 <p class="screens">
 <img src="images/color-rect-recipe-rect-context.png" alt="The digital clock with a seconds bar under it, on a rectangular color screen">

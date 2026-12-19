@@ -11,7 +11,7 @@ Three headers, each with its page:
 | Header | Covers |
 |---|---|
 | [`fctx.h`](fctx.md) | Contexts, fills, colors, transforms, shapes, paths, text |
-| [`ffont.h`](ffont.md) | Loading fonts, glyphs, kerning |
+| [`ffont.h`](ffont.md) | Loading fonts, measuring text, glyphs, kerning |
 | [`fpath.h`](fpath.md) | Loading compiled SVG paths |
 
 ```c

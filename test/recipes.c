@@ -67,24 +67,14 @@ static void draw_progress(GContext* ctx, GRect bounds, FFont* font, int percent)
 
     fctx_set_fill_color(&f, PBL_IF_COLOR_ELSE(GColorGreen, GColorWhite));
     fctx_begin_fill(&f);
-    fctx_draw_arc(&f, c, INT_TO_FIXED(outer - width), INT_TO_FIXED(outer), 0, end);
-    fctx_end_fill(&f);
-
-    // Round ends: a dot (a zero-length line with round caps) at each end of
-    // the arc. They overlap it, so they get their own fill.
-    fctx_begin_fill(&f);
-    fctx_set_offset(&f, c);
-    FPoint mid = FPointI(0, width / 2 - outer);
-    fctx_draw_line(&f, mid, mid, INT_TO_FIXED(width), FCapRound);
-    fctx_set_rotation(&f, end);
-    fctx_draw_line(&f, mid, mid, INT_TO_FIXED(width), FCapRound);
+    fctx_draw_arc_line(&f, c, INT_TO_FIXED(outer - width / 2), INT_TO_FIXED(width), 0, end, FCapRound);
     fctx_end_fill(&f);
 
     char text[8];
     snprintf(text, sizeof(text), "%d", percent);
     fctx_set_fill_color(&f, GColorWhite);
     fctx_begin_fill(&f);
-    fctx_set_rotation(&f, 0);
+    fctx_set_offset(&f, c);
     fctx_set_text_cap_height(&f, font, 20);
     fctx_draw_string(&f, text, font, GTextAlignmentCenter, FTextAnchorCapMiddle);
     fctx_end_fill(&f);
@@ -104,10 +94,7 @@ static void draw_time(GContext* ctx, GRect bounds, FFont* font, const char* time
     fctx_begin_fill(&f);
 
     // The width of the time sets its size: as large as fits, at most 40 px.
-    fctx_set_text_cap_height(&f, font, 40);
-    fixed_t width = fctx_string_width(&f, time, font);
-    fixed_t room = INT_TO_FIXED(bounds.size.w - 16);
-    int cap = (width > room) ? (int)(40 * room / width) : 40;
+    int cap = ffont_fit_cap_height(font, time, 40, INT_TO_FIXED(bounds.size.w - 16));
     fctx_set_text_cap_height(&f, font, cap);
     fctx_set_offset(&f, FPointI(c.x, c.y));
     fctx_draw_string(&f, time, font, GTextAlignmentCenter, FTextAnchorCapMiddle);

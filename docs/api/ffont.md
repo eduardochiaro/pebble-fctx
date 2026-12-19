@@ -57,6 +57,37 @@ void ffont_destroy(FFont* font);
 Frees a font from `ffont_create_from_resource` or
 `ffont_create_from_resource_streamed`. `NULL` is fine.
 
+## Measuring
+
+These need no context, so no drawing buffer: call them anywhere, for example
+to lay out a screen before drawing it. They include kerning, but not letter
+spacing, which belongs to a context.
+
+### ffont_string_width
+
+```c
+fixed_t ffont_string_width(FFont* font, const char* text, int16_t cap_height);
+```
+
+The width of `text`, fixed point pixels, when its capitals are `cap_height`
+pixels tall: what [`fctx_string_width`](fctx.md#fctx_string_width) returns
+after `fctx_set_text_cap_height`. For text with line breaks, the widest line.
+0 for a `NULL` font.
+
+### ffont_fit_cap_height
+
+```c
+int16_t ffont_fit_cap_height(FFont* font, const char* text, int16_t cap_height, fixed_t max_width);
+```
+
+The largest cap height, at most `cap_height`, at which `text` is no wider
+than `max_width` (fixed point pixels).
+
+```c
+int cap = ffont_fit_cap_height(font, text, 40, INT_TO_FIXED(bounds.size.w - 16));
+fctx_set_text_cap_height(&f, font, cap);
+```
+
 ## Glyphs
 
 Most apps never need these: `fctx_draw_string` uses them.

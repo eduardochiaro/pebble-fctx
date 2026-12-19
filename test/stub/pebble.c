@@ -181,3 +181,15 @@ uint16_t utf8_decode_byte(uint8_t byte, uint16_t* state, uint16_t* cp) {
     *cp = (*cp << 6) | (byte & 0x3F);
     return --*state;
 }
+
+GRect layer_get_frame(const Layer* layer) { return layer->frame; }
+GRect layer_get_bounds(const Layer* layer) { return layer->bounds; }
+
+// Like the firmware: both origins of every layer up to the root.
+GPoint layer_convert_point_to_screen(const Layer* layer, GPoint point) {
+    for (; layer; layer = layer->parent) {
+        point.x += layer->frame.origin.x + layer->bounds.origin.x;
+        point.y += layer->frame.origin.y + layer->bounds.origin.y;
+    }
+    return point;
+}

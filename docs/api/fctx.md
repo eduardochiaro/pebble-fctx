@@ -44,6 +44,19 @@ FPoint g2fpoint(GPoint p);   // pixels to fixed point
 GPoint f2gpoint(FPoint p);   // fixed point to pixels, truncated
 ```
 
+### fpoint_polar
+
+```c
+FPoint fpoint_polar(FPoint center, int32_t angle, fixed_t r);
+```
+
+The point `r` away from `center` at a trig angle: 0 is 12 o'clock,
+clockwise. Does not overflow, however large `r` is.
+
+```c
+FPoint tip = fpoint_polar(center, hour * TRIG_MAX_ANGLE / 12, INT_TO_FIXED(40));
+```
+
 ### FContext
 
 The drawing state: the buffer, the fill color and bias, the transform and
@@ -58,8 +71,8 @@ internal.
 typedef enum { FCapButt, FCapRound, FCapSquare } FCap;
 ```
 
-Line ends for [`fctx_draw_line`](#fctx_draw_line): ending at the end
-points, half circles past them, or half squares past them.
+Line ends for [`fctx_draw_line`](#fctx_draw_line) and
+[`fctx_draw_arc_line`](#fctx_draw_arc_line): ending at the end points, half circles past them, or half squares past them.
 
 ### FTextAnchor
 
@@ -104,6 +117,30 @@ bool fctx_init_context_rect(FContext* fctx, GContext* gctx, GRect rect);
 Like `fctx_init_context`, with a buffer covering only `rect` (screen
 coordinates). Drawing is clipped to `rect`. Uses memory in proportion to the
 rectangle. See [Memory](../memory.md#draw-into-a-rectangle).
+
+### fctx_init_context_layer
+
+```c
+bool fctx_init_context_layer(FContext* fctx, GContext* gctx, const Layer* layer);
+```
+
+Like `fctx_init_context`, for the layer whose update procedure is running.
+Coordinates are the layer's, as in the `graphics_*` functions: (0, 0) is its
+origin, wherever the layer is on the screen. The buffer covers only the
+layer's frame, and drawing is clipped to it (but not to the frames of its
+parents). Returns `false` too when the layer is entirely off the screen.
+
+```c
+static void update(Layer* layer, GContext* ctx) {
+    GRect bounds = layer_get_bounds(layer);
+    FContext f;
+    if (!fctx_init_context_layer(&f, ctx, layer)) {
+        return;
+    }
+    fctx_set_offset(&f, g2fpoint(grect_center_point(&bounds)));
+    // ...
+}
+```
 
 ### fctx_deinit_context
 
@@ -214,7 +251,8 @@ quarter turn.
 void fctx_set_offset(FContext* fctx, FPoint offset);
 ```
 
-Where the pivot lands on the screen, fixed point screen coordinates.
+Where the pivot lands on the screen, fixed point screen coordinates (the
+layer's, with [`fctx_init_context_layer`](#fctx_init_context_layer)).
 
 ### fctx_transform_points
 
@@ -264,6 +302,26 @@ or more draws the whole ring, or a disc.
 
 ```c
 fctx_draw_arc(&f, center, INT_TO_FIXED(50), INT_TO_FIXED(60), 0, TRIG_MAX_ANGLE * percent / 100);
+```
+
+### fctx_draw_arc_line
+
+```c
+void fctx_draw_arc_line(FContext* fctx, FPoint center, fixed_t r, fixed_t width,
+                        int32_t angle_start, int32_t angle_end, FCap cap);
+```
+
+A line `width` wide bent along a circle, with the given ends: its middle runs
+at radius `r`, clockwise from `angle_start` to `angle_end`, which wrap as in
+[`fctx_draw_arc`](#fctx_draw_arc). Round and square caps reach half the width
+past the angles; square ones follow the circle. Where round caps meet, on a
+nearly full ring, they join without a hole. A span of zero draws a dot with
+`FCapRound`, a small block with `FCapSquare`, and nothing with `FCapButt`;
+`TRIG_MAX_ANGLE` or more draws the whole ring. The width is limited to `2 * r`.
+
+```c
+// A progress ring with round ends.
+fctx_draw_arc_line(&f, center, INT_TO_FIXED(55), INT_TO_FIXED(10), 0, TRIG_MAX_ANGLE * percent / 100, FCapRound);
 ```
 
 ### fctx_draw_round_rect
@@ -338,7 +396,7 @@ fctx_draw_commands(&f, FPointZero, s_path->data, s_path->size);
 
 ## Plotting
 
-Low-level: screen coordinates, no transform.
+Low-level: the context's coordinates, no transform.
 
 ### fctx_plot_edge
 
@@ -387,7 +445,8 @@ fixed_t fctx_string_width(FContext* fctx, const char* text, FFont* font);
 
 The width of `text` at the current size, fixed point pixels, with kerning and
 letter spacing. For text with line breaks, the widest line. 0 for a `NULL`
-font.
+font. To measure without a context, use
+[`ffont_string_width`](ffont.md#ffont_string_width).
 
 ### fctx_draw_string
 

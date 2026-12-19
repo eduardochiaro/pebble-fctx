@@ -43,6 +43,15 @@ clipped to it: pixels outside stay as they are. This is the cheap way to
 redraw a seconds hand or a progress bar every second. See the
 [recipe](recipes.md#redraw-part-of-the-screen).
 
+In a layer smaller than the screen, `fctx_init_context_layer(&f, ctx, layer)`
+does the same with the layer's frame, and lets you draw in the layer's
+coordinates.
+
+Measuring text needs no buffer at all: use
+[`ffont_string_width`](api/ffont.md#ffont_string_width) and
+[`ffont_fit_cap_height`](api/ffont.md#ffont_fit_cap_height), not a context
+made only to measure.
+
 ## Keep the buffer between frames
 
 Allocating and freeing a 12 KB buffer every frame is fast, but if other

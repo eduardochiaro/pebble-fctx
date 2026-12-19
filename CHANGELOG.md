@@ -5,12 +5,16 @@ Released together with `@pblkit/pebble-fctx-compiler` 2.0.0.  Documentation: htt
 
 ### Breaking
 * **Font format v2.**  Fonts must be compiled with `@pblkit/pebble-fctx-compiler` 2, or upgraded with `fctx-compiler old.ffont`.  The loaders return `NULL` for a 1.x font and log `fctx: font format v1, recompile it with fctx-compiler 2`.  The new format has a magic number and version, 32 bit glyph offsets (no 64 KB limit) and a kerning table.  `FFont` gains `magic`, `version` and `kern_table_length`; `FGlyph.path_data_offset` is 32 bit.  `.fpath` files are unchanged.
-* `FContext` gains `text_letter_spacing`.
+* `FContext` gains `text_letter_spacing` and `flag_origin`.
 * Black and white: `GColorLightGray` and `GColorDarkGray` now fill with 75 % and 25 % white dither patterns (they were both 50 %).  Other colors are still 50 %.
 * `\n` in text now starts a new line.
 
 ### Added
 * Shapes: `fctx_draw_line` (butt, round or square caps), `fctx_draw_arc` (ring sectors, pie slices, full rings) and `fctx_draw_round_rect`.  They follow the transform, so a rotated, round-capped line is a clock hand.
+* `fctx_draw_arc_line`: a line bent along a circle, with butt, round or square caps, for progress rings and gauges.  Round caps that meet on a nearly full ring join without a hole.
+* `fctx_init_context_layer`: a context in a layer's own coordinates, with a flag buffer the size of the layer's frame.
+* `ffont_string_width` and `ffont_fit_cap_height`: measure text, or find the size that fits a width, without a context and its buffer.
+* `fpoint_polar`: the point at an angle and distance from a center.
 * Text: multiple lines (`\n`), each aligned on its own, anchored by the first line, the last, or the middle of the block; `fctx_string_width` returns the widest line.  `fctx_set_text_letter_spacing`.
 * Kerning: `fctx_draw_string` and `fctx_string_width` apply the font's kerning pairs.  `ffont_kerning`.
 * Documentation site (`docs/`, GitHub Pages): getting started, concepts, recipes, API reference, compiler guide, migration.  The README is now a summary.

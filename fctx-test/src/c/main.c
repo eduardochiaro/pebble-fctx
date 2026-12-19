@@ -7,6 +7,9 @@
 //          buffer, and stars of 20 (stack) and 40 (heap) points.
 // Scene 3: 2.0 shapes (lines with caps, arcs, rounded rectangles, a rotated
 //          hand) and two-line text with letter spacing.
+// Scene 4: arc lines with round caps (apart, meeting, full), and a small,
+//          scrolled layer: the red frame (graphics_draw_rect) and the fctx
+//          frame just inside it must line up, with text that fits between.
 #include <pebble.h>
 #include <@pblkit/pebble-fctx/fctx.h>
 #include <@pblkit/pebble-fctx/ffont.h>
@@ -14,6 +17,7 @@
 
 static Window *s_window;
 static Layer *s_layer;
+static Layer *s_small;
 static FFont *s_font;
 static FPath *s_path;
 static int s_scene;
@@ -192,6 +196,48 @@ static void scene3(GContext *ctx, GRect b) {
   fctx_deinit_context(&f);
 }
 
+static void scene4(GContext *ctx, GRect b) {
+  int cx = b.size.w / 2;
+  FContext f;
+  fctx_init_context(&f, ctx);
+  fctx_set_fill_color(&f, PBL_IF_COLOR_ELSE(GColorOrange, GColorWhite));
+  fctx_begin_fill(&f);
+  int percent[3] = { 70, 92, 100 };
+  for (int i = 0; i < 3; i++) {
+    fctx_draw_arc_line(&f, FPointI(cx - 40 + 40 * i, b.size.h / 2 - 34), INT_TO_FIXED(13), INT_TO_FIXED(8),
+                       0, TRIG_MAX_ANGLE * percent[i] / 100, FCapRound);
+  }
+  fctx_end_fill(&f);
+  fctx_deinit_context(&f);
+}
+
+static void small_update(Layer *layer, GContext *ctx) {
+  // The visible part of the layer, in its own coordinates.
+  GRect frame = layer_get_frame(layer), bounds = layer_get_bounds(layer);
+  GRect r = GRect(-bounds.origin.x, -bounds.origin.y, frame.size.w, frame.size.h);
+  graphics_context_set_stroke_color(ctx, PBL_IF_COLOR_ELSE(GColorRed, GColorWhite));
+  graphics_draw_rect(ctx, r);
+
+  int h0 = heap_bytes_free();
+  FContext f;
+  if (!fctx_init_context_layer(&f, ctx, layer)) {
+    return;
+  }
+  APP_LOG(APP_LOG_LEVEL_INFO, "layer context: %d bytes", h0 - (int)heap_bytes_free());
+  fctx_set_fill_color(&f, PBL_IF_COLOR_ELSE(GColorCyan, GColorWhite));
+  fctx_begin_fill(&f);
+  for (int i = 1; i <= 2; i++) {  // 1 px wide, touching the red one on color, a gap on BW
+    int d = i + PBL_IF_COLOR_ELSE(0, 1);
+    fctx_draw_round_rect(&f, (FRect){ FPointI(r.origin.x + d, r.origin.y + d),
+                                      { INT_TO_FIXED(r.size.w - 2 * d), INT_TO_FIXED(r.size.h - 2 * d) } }, 0);
+  }
+  const char *str = "12:34:56";
+  int cap = ffont_fit_cap_height(s_font, str, 40, INT_TO_FIXED(r.size.w - 8));
+  text(&f, str, grect_center_point(&r), cap);
+  fctx_end_fill(&f);
+  fctx_deinit_context(&f);
+}
+
 static void update(Layer *layer, GContext *ctx) {
   GRect b = layer_get_bounds(layer);
   graphics_context_set_fill_color(ctx, GColorBlack);
@@ -202,13 +248,16 @@ static void update(Layer *layer, GContext *ctx) {
     scene1(ctx, b);
   } else if (s_scene == 2) {
     scene2(ctx, b);
-  } else {
+  } else if (s_scene == 3) {
     scene3(ctx, b);
+  } else {
+    scene4(ctx, b);
   }
 }
 
 static void select_click(ClickRecognizerRef r, void *context) {
-  s_scene = (s_scene + 1) % 4;
+  s_scene = (s_scene + 1) % 5;
+  layer_set_hidden(s_small, s_scene != 4);
   layer_mark_dirty(s_layer);
 }
 
@@ -221,6 +270,13 @@ static void window_load(Window *window) {
   s_layer = layer_create(layer_get_bounds(root));
   layer_set_update_proc(s_layer, update);
   layer_add_child(root, s_layer);
+
+  GRect b = layer_get_bounds(root);
+  s_small = layer_create(GRect(b.size.w / 2 - 45, b.size.h / 2, 90, 34));
+  layer_set_bounds(s_small, GRect(5, -20, 90, 80));
+  layer_set_update_proc(s_small, small_update);
+  layer_set_hidden(s_small, true);
+  layer_add_child(s_layer, s_small);
 }
 
 int main(void) {

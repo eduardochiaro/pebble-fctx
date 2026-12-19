@@ -81,6 +81,15 @@ typedef struct GContext GContext;
 GBitmap* graphics_capture_frame_buffer(GContext* ctx);
 bool graphics_release_frame_buffer(GContext* ctx, GBitmap* fb);
 
+typedef struct Layer {
+    struct Layer* parent;
+    GRect frame;
+    GRect bounds;
+} Layer;
+GRect layer_get_frame(const Layer* layer);
+GRect layer_get_bounds(const Layer* layer);
+GPoint layer_convert_point_to_screen(const Layer* layer, GPoint point);
+
 typedef enum { GTextAlignmentLeft, GTextAlignmentCenter, GTextAlignmentRight } GTextAlignment;
 
 #define TRIG_MAX_RATIO 0xffff

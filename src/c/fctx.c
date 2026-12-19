@@ -686,6 +686,7 @@ static bool init_context(FContext* fctx, GContext* gctx, const GRect* rect) {
         return false;
     }
     fctx->flag_bounds = bounds;
+    fctx->flag_origin = bounds.origin;
 
 #ifdef PBL_COLOR
     if (s_aa_enabled) {
@@ -726,6 +727,21 @@ bool fctx_init_context_rect(FContext* fctx, GContext* gctx, GRect rect) {
     return init_context(fctx, gctx, &rect);
 }
 
+bool fctx_init_context_layer(FContext* fctx, GContext* gctx, const Layer* layer) {
+    // The layer's (0, 0) on screen. A scrolled layer (bounds.origin not zero)
+    // has it away from the corner of its frame, which is what is visible.
+    GPoint zero = layer_convert_point_to_screen(layer, GPoint(0, 0));
+    GRect frame = layer_get_frame(layer);
+    GRect bounds = layer_get_bounds(layer);
+    frame.origin = GPoint(zero.x - bounds.origin.x, zero.y - bounds.origin.y);
+    if (!init_context(fctx, gctx, &frame)) {
+        return false;
+    }
+    fctx->flag_origin.x -= zero.x;
+    fctx->flag_origin.y -= zero.y;
+    return true;
+}
+
 void fctx_deinit_context(FContext* fctx) {
     if (fctx->flag_buffer) {
         buffer_destroy(fctx->flag_buffer);
@@ -743,10 +759,10 @@ void fctx_begin_fill(FContext* fctx) {
     fctx->path_cur_point = FPointZero;
 }
 
-// Screen coordinates to flag buffer coordinates.
+// Context coordinates to flag buffer coordinates.
 static inline FPoint to_buffer(FContext* fctx, const FPoint* p) {
-    return FPoint(p->x - INT_TO_FIXED(fctx->flag_bounds.origin.x),
-                  p->y - INT_TO_FIXED(fctx->flag_bounds.origin.y));
+    return FPoint(p->x - INT_TO_FIXED(fctx->flag_origin.x),
+                  p->y - INT_TO_FIXED(fctx->flag_origin.y));
 }
 
 void fctx_plot_edge(FContext* fctx, const FPoint* a, const FPoint* b) {
@@ -1013,17 +1029,11 @@ static int32_t arc_segments(FContext* fctx, fixed_t r, int32_t span) {
     return n < 1 ? 1 : (n > 128 ? 128 : (int32_t)n);
 }
 
-// Point at angle a (0 at 12 o'clock, clockwise on screen) on a circle.
-static inline FPoint on_circle(FPoint c, fixed_t r, int32_t a) {
-    return FPoint(c.x + (fixed_t)((int64_t)sin_lookup(a) * r / TRIG_MAX_RATIO),
-                  c.y - (fixed_t)((int64_t)cos_lookup(a) * r / TRIG_MAX_RATIO));
-}
-
 // Adds the points of an arc from a0 to a1, both ends included.
 static void outline_arc(Outline* o, FPoint c, fixed_t r, int32_t a0, int32_t a1) {
     int32_t n = arc_segments(o->fctx, r, abs(a1 - a0));
     for (int32_t i = 0; i <= n; ++i) {
-        outline_add(o, on_circle(c, r, a0 + (int32_t)((int64_t)(a1 - a0) * i / n)));
+        outline_add(o, fpoint_polar(c, a0 + (int32_t)((int64_t)(a1 - a0) * i / n), r));
     }
 }
 
@@ -1113,6 +1123,75 @@ void fctx_draw_arc(FContext* fctx, FPoint center, fixed_t r_inner, fixed_t r_out
     } else {
         outline_add(&o, center);
     }
+    outline_close(&o);
+}
+
+// The ring left by an arc whose round caps (h half the width) meet in the gap
+// between its ends: two outlines, the outer and inner edge, each following
+// the caps only to where they cross, halfway across the gap. Drawn whole, the
+// caps would overlap, which the even-odd fill turns into a hole.
+static void joined_arc(FContext* fctx, FPoint center, fixed_t r, fixed_t h,
+                       int32_t a0, int32_t a1, int32_t half_gap) {
+    Outline o = { .fctx = fctx };
+    FPoint end = fpoint_polar(center, a1, r), start = fpoint_polar(center, a0, r);
+    int64_t s = sin_lookup(half_gap);
+    fixed_t off = (fixed_t)(s * r / TRIG_MAX_RATIO); // cap center to mid-gap
+    fixed_t mid = (fixed_t)((int64_t)cos_lookup(half_gap) * r / TRIG_MAX_RATIO);
+    fixed_t root = (fixed_t)isqrt64((int64_t)h * h - (int64_t)off * off);
+    int32_t n = arc_segments(fctx, h, TRIG_MAX_ANGLE / 2);
+    for (int32_t side = 1; side >= -1; side -= 2) { // outer, then inner
+        outline_arc(&o, center, r + side * h, a0, a1);
+        // Around the end cap up to mid-gap, the crossing, and back around the
+        // start cap, its mirror image.
+        int32_t from = side > 0 ? 0 : TRIG_MAX_ANGLE / 2;
+        int32_t i = 0;
+        for (; i <= n; ++i) {
+            int32_t t = from + side * (TRIG_MAX_ANGLE / 2 * i / n);
+            if (side * (t - half_gap - TRIG_MAX_ANGLE / 4) >= 0
+                || (int64_t)sin_lookup(t - half_gap) * h / TRIG_MAX_RATIO >= off) {
+                break;
+            }
+            outline_add(&o, fpoint_polar(end, a1 + t, h));
+        }
+        outline_add(&o, fpoint_polar(center, a1 + half_gap, mid + side * root));
+        while (--i >= 0) {
+            int32_t t = from + side * (TRIG_MAX_ANGLE / 2 * i / n);
+            outline_add(&o, fpoint_polar(start, a0 - t, h));
+        }
+        outline_close(&o);
+    }
+}
+
+void fctx_draw_arc_line(FContext* fctx, FPoint center, fixed_t r, fixed_t width,
+                        int32_t angle_start, int32_t angle_end, FCap cap) {
+    fixed_t h = min32(width / 2, r); // a wider line would cross the center
+    if (h <= 0) {
+        return;
+    }
+    while (angle_end < angle_start) {
+        angle_end += TRIG_MAX_ANGLE;
+    }
+    if (cap == FCapSquare) {
+        // Half the width further along the circle, at each end.
+        int32_t more = (int32_t)((int64_t)h * TRIG_MAX_ANGLE * 1000 / (6283 * (int64_t)r));
+        angle_start -= more;
+        angle_end += more;
+    }
+    int32_t gap = TRIG_MAX_ANGLE - (angle_end - angle_start);
+    if (cap != FCapRound || gap <= 0) {
+        fctx_draw_arc(fctx, center, r - h, r + h, angle_start, angle_end);
+        return;
+    }
+    if (gap < TRIG_MAX_ANGLE / 2 && (int64_t)sin_lookup(gap / 2) * r / TRIG_MAX_RATIO < h) {
+        joined_arc(fctx, center, r, h, angle_start, angle_end, gap / 2);
+        return;
+    }
+    int32_t half = TRIG_MAX_ANGLE / 2;
+    Outline o = { .fctx = fctx };
+    outline_arc(&o, center, r + h, angle_start, angle_end);
+    outline_arc(&o, fpoint_polar(center, angle_end, r), h, angle_end, angle_end + half);
+    outline_arc(&o, center, r - h, angle_end, angle_start);
+    outline_arc(&o, fpoint_polar(center, angle_start, r), h, angle_start + half, angle_start + 2 * half);
     outline_close(&o);
 }
 
@@ -1342,6 +1421,20 @@ fixed_t fctx_string_width(FContext* fctx, const char* text, FFont* font) {
         }
     }
     return (int64_t)widest * fctx->transform_scale_to.x / fctx->transform_scale_from.x;
+}
+
+fixed_t ffont_string_width(FFont* font, const char* text, int16_t cap_height) {
+    FContext f = { 0 }; // measuring uses only the text size, not the buffer
+    fctx_set_text_cap_height(&f, font, cap_height);
+    return fctx_string_width(&f, text, font);
+}
+
+int16_t ffont_fit_cap_height(FFont* font, const char* text, int16_t cap_height, fixed_t max_width) {
+    if (max_width <= 0) {
+        return 0;
+    }
+    fixed_t width = ffont_string_width(font, text, cap_height);
+    return (width > max_width) ? (int16_t)((int64_t)cap_height * max_width / width) : cap_height;
 }
 
 void fctx_draw_string(FContext* fctx, const char* text, FFont* font, GTextAlignment alignment, FTextAnchor anchor) {

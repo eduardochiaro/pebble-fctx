@@ -55,3 +55,9 @@ FGlyph* ffont_glyph_info(FFont* font, uint16_t unicode);
 void* ffont_glyph_outline(FFont* font, FGlyph* glyph);
 // Kerning between two glyphs of the font, in font units; 0 if none.
 fixed_t ffont_kerning(FFont* font, FGlyph* left, FGlyph* right);
+// Width of text in pixels (fixed point) at a cap height in pixels, without a
+// context: what fctx_string_width returns, with no letter spacing.
+fixed_t ffont_string_width(FFont* font, const char* text, int16_t cap_height);
+// The largest cap height, at most cap_height, at which text is no wider than
+// max_width (pixels, fixed point).
+int16_t ffont_fit_cap_height(FFont* font, const char* text, int16_t cap_height, fixed_t max_width);

@@ -49,6 +49,12 @@ static inline GPoint gpoint_add(GPoint a, GPoint b) {
 	return (GPoint){a.x + b.x, a.y + b.y};
 }
 
+// The point r from center at a trig angle: 0 at 12 o'clock, clockwise.
+static inline FPoint fpoint_polar(FPoint center, int32_t angle, fixed_t r) {
+	return FPoint(center.x + (fixed_t)((int64_t)sin_lookup(angle) * r / TRIG_MAX_RATIO),
+	              center.y - (fixed_t)((int64_t)cos_lookup(angle) * r / TRIG_MAX_RATIO));
+}
+
 typedef struct FSize {
     fixed_t w;
     fixed_t h;
@@ -63,6 +69,7 @@ typedef struct FContext {
 	GContext* gctx;
 	GBitmap* flag_buffer;
     GRect flag_bounds; // screen area covered by flag_buffer
+    GPoint flag_origin; // its top left corner, in the context's coordinates
 	FPoint extent_min;
 	FPoint extent_max;
     FPoint path_init_point;
@@ -112,6 +119,12 @@ void fctx_draw_line(FContext* fctx, FPoint a, FPoint b, fixed_t width, FCap cap)
 // a pie slice; a span of TRIG_MAX_ANGLE or more is the whole ring (or disc).
 void fctx_draw_arc(FContext* fctx, FPoint center, fixed_t r_inner, fixed_t r_outer,
                    int32_t angle_start, int32_t angle_end);
+// A line of the given width bent along a circle: its middle runs at radius r,
+// clockwise from angle_start to angle_end (wrapping like fctx_draw_arc). Caps
+// reach past the angles; round ones that meet, on a nearly full ring, join
+// without leaving a hole.
+void fctx_draw_arc_line(FContext* fctx, FPoint center, fixed_t r, fixed_t width,
+                        int32_t angle_start, int32_t angle_end, FCap cap);
 // A rectangle with corners rounded to radius (at most half the shorter side).
 void fctx_draw_round_rect(FContext* fctx, FRect rect, fixed_t radius);
 
@@ -124,6 +137,9 @@ bool fctx_init_context(FContext* fctx, GContext* gctx);
 // heap used is proportional to rect instead of the screen. Drawing is
 // clipped to rect.
 bool fctx_init_context_rect(FContext* fctx, GContext* gctx, GRect rect);
+// Same, for the layer being drawn: (0, 0) is the layer's origin, as in the
+// graphics_* functions, and the flag buffer covers only the layer's frame.
+bool fctx_init_context_layer(FContext* fctx, GContext* gctx, const Layer* layer);
 void fctx_deinit_context(FContext* fctx);
 // Keep the flag buffer allocated after fctx_deinit_context and reuse it in
 // the next context of the same size, instead of freeing and allocating it
@@ -132,7 +148,7 @@ void fctx_keep_buffer(bool keep);
 void fctx_begin_fill(FContext* fctx);
 void fctx_end_fill(FContext* fctx);
 
-// Primitive plotting, in screen space: the transform is not applied.
+// Primitive plotting: the transform is not applied.
 void fctx_plot_edge(FContext* fctx, const FPoint* a, const FPoint* b);
 void fctx_plot_circle(FContext* fctx, const FPoint* c, fixed_t r);
 
