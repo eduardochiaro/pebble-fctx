@@ -37,6 +37,7 @@ from a TrueType, OpenType, WOFF or SVG font. Compile only the characters you
 draw: a watchface showing the time needs the digits and a colon.
 
 ```bash
+mkdir -p resources
 ./node_modules/.bin/fctx-compiler Nunito-Bold.ttf -c "0123456789:"
 ```
 
