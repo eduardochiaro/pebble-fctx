@@ -81,7 +81,8 @@ typedef struct FContext {
     GColor fill_color;
 	int16_t color_bias;
 	fixed_t text_letter_spacing; // pixels between glyphs, fixed point
-	bool aa; // this context renders anti-aliased (4 bit flag buffer, 8 with FCTX_AA_8X8)
+	uint8_t aa_shift; // when anti-aliased: 2 for 4x4 sub-pixels, 3 for 8x8
+	bool aa; // this context renders anti-aliased
 } FContext;
 
 void fctx_set_fill_color(FContext* fctx, GColor c);
@@ -126,8 +127,9 @@ void fctx_draw_arc_line(FContext* fctx, FPoint center, fixed_t r, fixed_t width,
 void fctx_draw_round_rect(FContext* fctx, FRect rect, fixed_t radius);
 
 // Allocates a flag buffer the size of the frame buffer: 4 bits per pixel when
-// anti-aliasing (8 with FCTX_AA_8X8), else 1 bit per pixel. If there is not enough heap for the
-// anti-aliasing buffer, the context falls back to 1 bit (check fctx->aa).
+// anti-aliasing (8 after fctx_enable_aa_8x8), else 1 bit per pixel. If there is
+// not enough heap, the context falls back from 8x8 to 4x4 (fctx->aa_shift tells),
+// then to 1 bit (check fctx->aa).
 // Returns false if no buffer could be allocated; drawing is then a no-op.
 bool fctx_init_context(FContext* fctx, GContext* gctx);
 // Same, with a flag buffer covering only rect (screen coordinates), so the
@@ -152,6 +154,9 @@ void fctx_plot_circle(FContext* fctx, const FPoint* c, fixed_t r);
 #ifdef PBL_COLOR
 // Applies to contexts initialized afterwards. Anti-aliasing is on by default.
 void fctx_enable_aa(bool enable);
+// 8x8 sub-pixels instead of 4x4 in contexts initialized afterwards: cleaner
+// edges for twice the buffer. Off by default.
+void fctx_enable_aa_8x8(bool enable);
 bool fctx_is_aa_enabled(void);
 #endif
 

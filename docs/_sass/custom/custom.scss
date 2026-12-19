@@ -60,6 +60,12 @@ th {
   background-color: $sidebar-color;
 }
 
+// The theme's 7.5rem minimum makes tables of six columns scroll sideways.
+th,
+td {
+  min-width: 4rem;
+}
+
 // Watch screenshots, in a dark bezel. Natural size only: a non-integer
 // scale duplicates some pixel rows and not others, which ruins the
 // anti-aliasing. Sharp pixels for the browser's own 2x on high-DPI screens.

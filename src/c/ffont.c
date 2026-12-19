@@ -22,6 +22,10 @@ typedef struct FFontStream {
 
 // ponytail: linear list, apps open one or two fonts.
 static FFontStream* s_streams;
+// Set by ffont_create_from_resource_streamed, so that only an app that calls
+// it links the code.
+static void* (*s_stream_outline)(FFont* font, FGlyph* glyph);
+static bool (*s_stream_destroy)(FFont* font);
 
 static FFontStream* stream_for(FFont* font) {
     for (FFontStream* s = s_streams; s; s = s->next) {
@@ -93,6 +97,45 @@ static size_t ffont_metadata_size(FFont* font) {
          + font->kern_table_length * sizeof(FKernPair);
 }
 
+// NULL if the font is not streamed.
+static void* stream_outline(FFont* font, FGlyph* glyph) {
+    FFontStream* s = stream_for(font);
+    if (!s) {
+        return NULL;
+    }
+    // A flash read takes longer than drawing the glyph: the buffer, big
+    // enough for the largest, keeps the last few smaller ones.
+    for (uint16_t k = 0; k < s->count; ++k) {
+        if (s->kept[k].glyph == glyph) {
+            return s->glyph_buffer + s->kept[k].at;
+        }
+    }
+    if (s->count == KEPT_GLYPHS || s->used + glyph->path_data_length > s->buffer_size) {
+        s->used = s->count = 0;
+    }
+    void* outline = s->glyph_buffer + s->used;
+    resource_load_byte_range(s->res, s->path_data_offset + glyph->path_data_offset,
+                             outline, glyph->path_data_length);
+    s->kept[s->count].glyph = glyph;
+    s->kept[s->count++].at = s->used;
+    s->used += glyph->path_data_length;
+    return outline;
+}
+
+// False if the font is not streamed.
+static bool stream_destroy(FFont* font) {
+    for (FFontStream** p = &s_streams; *p; p = &(*p)->next) {
+        if (&(*p)->font == font) {
+            FFontStream* s = *p;
+            *p = s->next;
+            free(s->glyph_buffer);
+            free(s);
+            return true;
+        }
+    }
+    return false;
+}
+
 FFont* ffont_create_from_resource_streamed(uint32_t resource_id) {
     ResHandle rh = resource_get_handle(resource_id);
     FFont head;
@@ -124,6 +167,8 @@ FFont* ffont_create_from_resource_streamed(uint32_t resource_id) {
     s->path_data_offset = meta_size;
     s->next = s_streams;
     s_streams = s;
+    s_stream_outline = stream_outline;
+    s_stream_destroy = stream_destroy;
     return &s->font;
 }
 
@@ -149,24 +194,8 @@ void* ffont_glyph_outline(FFont* font, FGlyph* glyph) {
     if (!glyph->path_data_length) {
         return NULL; // a space: nothing to draw
     }
-    FFontStream* s = stream_for(font);
-    if (s) {
-        // A flash read takes longer than drawing the glyph: the buffer, big
-        // enough for the largest, keeps the last few smaller ones.
-        for (uint16_t k = 0; k < s->count; ++k) {
-            if (s->kept[k].glyph == glyph) {
-                return s->glyph_buffer + s->kept[k].at;
-            }
-        }
-        if (s->count == KEPT_GLYPHS || s->used + glyph->path_data_length > s->buffer_size) {
-            s->used = s->count = 0;
-        }
-        void* outline = s->glyph_buffer + s->used;
-        resource_load_byte_range(s->res, s->path_data_offset + glyph->path_data_offset,
-                                 outline, glyph->path_data_length);
-        s->kept[s->count].glyph = glyph;
-        s->kept[s->count++].at = s->used;
-        s->used += glyph->path_data_length;
+    void* outline = s_stream_outline ? s_stream_outline(font, glyph) : NULL;
+    if (outline) {
         return outline;
     }
     return (void*)font + ffont_metadata_size(font) + glyph->path_data_offset;
@@ -229,14 +258,7 @@ void ffont_debug_log(FFont* font, uint8_t log_level) {
 }
 
 void ffont_destroy(FFont* font) {
-    for (FFontStream** p = &s_streams; *p; p = &(*p)->next) {
-        if (&(*p)->font == font) {
-            FFontStream* s = *p;
-            *p = s->next;
-            free(s->glyph_buffer);
-            free(s);
-            return;
-        }
+    if (!s_stream_destroy || !s_stream_destroy(font)) {
+        free(font);
     }
-    free(font);
 }

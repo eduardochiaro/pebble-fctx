@@ -30,6 +30,9 @@ Each tick and hand is a line drawn pointing at 12 o'clock around (0, 0), then
 placed by the transform: the offset moves (0, 0) to the center, the rotation
 turns it to its hour. The hands cross, so each one is its own fill.
 
+On color watches, [8 x 8 anti-aliasing](concepts.md#anti-aliasing) gives
+slanted hands cleaner edges, if the heap has room for twice the buffer.
+
 <p class="screens">
 <img src="images/color-rect-recipe-analog-clock.png" alt="Analog clock at 10:08, on a rectangular color screen">
 <img src="images/color-round-recipe-analog-clock.png" alt="Analog clock at 10:08, on a round screen">

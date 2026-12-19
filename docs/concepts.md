@@ -107,18 +107,27 @@ the center of the screen.
 
 ## Anti-aliasing
 
-On color watches each pixel is sampled at 4 x 4 points, and its coverage
-(0 to 16 of them inside the shape) blends the fill color into what is
-already on the screen. Edges look smooth at any angle.
+On color watches each pixel is split into 4 x 4 sub-pixels and sampled at 4 of
+them, one in each row and column. Its coverage (0 to 4 of them inside the
+shape) blends the fill color into what is already on the screen.
 
 - **Memory.** The buffer takes 4 bits per pixel. If it does not fit in the
   heap, the context falls back to 1 bit per pixel and draws without
   anti-aliasing: `f.aa` is then `false`.
 - **Off.** `fctx_enable_aa(false)` before `fctx_init_context` makes the
   next contexts 1 bit: sharper, smaller, faster.
-- **8 x 8.** Building the library with `FCTX_AA_8X8` defined samples 8 x 8
-  points per pixel (64 levels, as fctx 1.6 did) for twice the buffer. The
-  npm package is built with 4 x 4.
+- **8 x 8.** `fctx_enable_aa_8x8(true)` before `fctx_init_context` samples the
+  next contexts at 8 points per pixel, as fctx 1.6 did: cleaner slanted edges
+  for twice the buffer and 15 to 45% more time. If that does not fit, the context falls back to 4 x 4.
+  It suits a few large shapes, such as clock hands, or a context that covers
+  only [part of the screen](memory.md#draw-into-a-rectangle):
+
+```c
+#ifdef PBL_COLOR
+fctx_enable_aa_8x8(true);   // false again before a context that should be 4 x 4
+#endif
+fctx_init_context_rect(&f, ctx, dial);
+```
 
 ### Color bias
 
@@ -126,7 +135,7 @@ already on the screen. Edges look smooth at any angle.
 from -8 to +8. Negative values fade the shape (-8 is invisible); positive
 values thicken it by darkening its partly covered pixels. Useful to make
 thin text read heavier, or to fade a shape in. With 4 x 4 sampling the bias
-moves in steps of 2.
+moves in steps of 2, so -1 and 1 do nothing; with 8 x 8 every step counts.
 
 ## Black and white watches
 

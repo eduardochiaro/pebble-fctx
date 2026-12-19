@@ -14,7 +14,7 @@ OUT = out
 VARIANTS = color color8x8 bw
 
 FLAGS_color = -DPBL_COLOR
-FLAGS_color8x8 = -DPBL_COLOR -DFCTX_AA_8X8
+FLAGS_color8x8 = -DPBL_COLOR # render.c turns 8x8 on for this variant
 FLAGS_bw = -DPBL_BW
 
 check: $(OUT)/hashes.txt

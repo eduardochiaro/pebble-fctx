@@ -62,8 +62,8 @@ FPoint tip = fpoint_polar(center, hour * TRIG_MAX_ANGLE / 12, INT_TO_FIXED(40));
 The drawing state: the buffer, the fill color and bias, the transform and
 the text letter spacing. Declare one on the stack in your update procedure;
 set it up with `fctx_init_context` and its fields with the functions below.
-`f.aa` tells whether the context anti-aliases. The other fields are
-internal.
+`f.aa` tells whether the context anti-aliases, and `f.aa_shift` at which
+quality: 2 for 4 x 4 sub-pixels, 3 for 8 x 8. The other fields are internal.
 
 ### FCap
 
@@ -109,10 +109,10 @@ bool fctx_init_context(FContext* fctx, GContext* gctx);
 ```
 
 Sets up a context to draw into `gctx`'s frame buffer: allocates a buffer the
-size of the screen (4 bits per pixel when anti-aliasing, 1 bit otherwise)
-and resets the state: fill color white, bias 0, no transform, no letter
-spacing. Falls back to
-1 bit if the anti-aliasing buffer does not fit. Returns `false` if no buffer
+size of the screen (4 bits per pixel when anti-aliasing, 8 after
+[`fctx_enable_aa_8x8`](#fctx_enable_aa_8x8), 1 bit otherwise) and resets the
+state: fill color white, bias 0, no transform, no letter spacing. If the
+buffer does not fit, it falls back from 8 bits to 4, then to 1. Returns `false` if no buffer
 fits; drawing with the context then does nothing.
 
 ```c
@@ -185,6 +185,19 @@ bool fctx_is_aa_enabled(void);
 Turns anti-aliasing on or off for contexts initialized afterwards. On by
 default. Declared only on color platforms (`PBL_COLOR`).
 
+### fctx_enable_aa_8x8
+
+```c
+void fctx_enable_aa_8x8(bool enable);   // color watches only
+```
+
+With `true`, contexts initialized afterwards anti-alias with 8 x 8 sub-pixels
+instead of 4 x 4: cleaner edges, for twice the buffer and slower fills. Off by
+default. When the larger buffer does not fit, the context uses 4 x 4;
+`f.aa_shift` is 3 for 8 x 8 and 2 for 4 x 4. No effect while anti-aliasing is
+off. Declared only on color platforms (`PBL_COLOR`). See
+[Concepts](../concepts.md#anti-aliasing).
+
 ## Fills
 
 ### fctx_begin_fill
@@ -221,8 +234,9 @@ void fctx_set_color_bias(FContext* fctx, int16_t bias);
 ```
 
 Shifts the coverage of anti-aliased pixels, -8 to +8: negative fades the
-fill (-8 is invisible), positive thickens its edges. 0 by default. Ignored
-without anti-aliasing.
+fill (-8 is invisible), positive thickens its edges. 0 by default. It moves in
+steps of 2 with 4 x 4 anti-aliasing, so -1 and 1 do nothing there, and is
+ignored without anti-aliasing.
 
 ## Transform
 

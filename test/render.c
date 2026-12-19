@@ -594,11 +594,13 @@ static void put32(FILE* f, uint32_t v) {
 }
 
 static void png_chunk(FILE* f, const char* type, const uint8_t* data, uint32_t len) {
+    if (!data) {
+        data = (const uint8_t*)""; // fwrite must not get NULL, and crc32 returns 0 for it
+    }
     put32(f, len);
     fwrite(type, 1, 4, f);
     fwrite(data, 1, len, f);
-    // zlib's crc32 returns 0 for a NULL buffer: pass an empty one.
-    uLong crc = crc32(crc32(0, (const Bytef*)type, 4), data ? data : (const Bytef*)"", len);
+    uLong crc = crc32(crc32(0, (const Bytef*)type, 4), data, len);
     put32(f, (uint32_t)crc);
 }
 
@@ -724,6 +726,38 @@ static void check_arc_line(int r, int width, int32_t start, int32_t span) {
     free(px[1]);
 }
 
+#ifdef PBL_COLOR
+// Short of heap, an 8x8 context becomes a 4x4 one, then 1 bit. Each must draw:
+// a context that plots at one scale and fills at another leaves a wrong shape.
+static void check_aa_fallback(void) {
+    GSize s = GSize(144, 168);
+    const struct { bool on; size_t limit; bool aa; int shift; } k[] = {
+        { true, 0, true, 3 }, { true, 144 * 168 - 1, true, 2 }, { false, 0, true, 2 },
+        { true, 144 * 168 / 2 - 1, false, 0 },
+    };
+    for (size_t i = 0; i < ARRAY_LENGTH(k); i++) {
+        GContext* ctx = stub_screen_create(s, false, 0xC0);
+        FContext f;
+        fctx_enable_aa_8x8(k[i].on);
+        stub_bitmap_limit = k[i].limit;
+        CHECK(fctx_init_context(&f, ctx), "fallback %d: no context", (int)i);
+        stub_bitmap_limit = 0;
+        CHECK(f.aa == k[i].aa && (!f.aa || f.aa_shift == k[i].shift), "fallback %d: aa %d shift %d", (int)i, f.aa, f.aa_shift);
+        fctx_begin_fill(&f);
+        FPoint c = FPointI(72, 84);
+        fctx_plot_circle(&f, &c, INT_TO_FIXED(20));
+        fctx_end_fill(&f);
+        fctx_deinit_context(&f);
+        uint8_t* px = screen_pixels(ctx, s);
+        int ink = 0;
+        for (int p = 0; p < s.w * s.h; p++) ink += px[p] & 3;
+        CHECK(abs(ink - 3770) < 80, "fallback %d: %d ink", (int)i, ink); // 3 pi 20^2
+        free(px);
+        stub_screen_destroy(ctx);
+    }
+}
+#endif
+
 // --------------------------------------------------------------------------
 
 typedef struct {
@@ -737,9 +771,7 @@ static const Screen k_screens[] = {
 #ifdef PBL_COLOR
     { "rect", {144, 168}, false, true },
     { "round", {180, 180}, true, true },
-#ifndef FCTX_AA_8X8
     { "noaa", {144, 168}, false, false },
-#endif
 #else
     { "rect", {144, 168}, false, false },
 #endif
@@ -767,6 +799,10 @@ int main(int argc, char** argv) {
         fprintf(stderr, "usage: %s <outdir> <variant>\n", argv[0]);
         return 2;
     }
+#ifdef PBL_COLOR
+    bool aa_8x8 = strcmp(argv[2], "color8x8") == 0;
+    fctx_enable_aa_8x8(aa_8x8);
+#endif
     s_path = fpath_create_from_resource(RES_PATH);
     s_heart = fpath_create_from_resource(RES_HEART);
     FFont* ram = ffont_create_from_resource(RES_FONT);
@@ -779,6 +815,9 @@ int main(int argc, char** argv) {
     for (size_t i = 0; i < ARRAY_LENGTH(k_screens); i++) {
         const Screen* sc = &k_screens[i];
 #ifdef PBL_COLOR
+        if (aa_8x8 && !sc->aa) {
+            continue; // the same as in the 4x4 variant
+        }
         fctx_enable_aa(sc->aa);
 #endif
         for (size_t k = 0; k < ARRAY_LENGTH(k_scenes); k++) {
@@ -847,6 +886,8 @@ int main(int argc, char** argv) {
 
 #ifdef PBL_COLOR
     fctx_enable_aa(true);
+    check_aa_fallback();
+    fctx_enable_aa_8x8(aa_8x8);
 #endif
     for (int align = GTextAlignmentLeft; align <= GTextAlignmentRight; align++) {
         for (int anchor = FTextAnchorBaseline; anchor <= FTextAnchorBottom; anchor++) {

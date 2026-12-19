@@ -11,6 +11,8 @@
 //          scrolled layer: the red frame (graphics_draw_rect) and the fctx
 //          frame just inside it must line up, with text that fits between.
 // Scene 5: text along a circle: over the top, under the bottom, two lines.
+// Scene 6: the same fan of thin lines with 4x4 (top) and 8x8 (bottom)
+//          anti-aliasing; the log has the heap each context takes.
 #include <pebble.h>
 #include <@pblkit/pebble-fctx/fctx.h>
 #include <@pblkit/pebble-fctx/ffont.h>
@@ -79,7 +81,7 @@ static void scene1(GContext *ctx, GRect b) {
   size_t need = b.size.w * b.size.h;
   static void *hog[160];
   int n = 0;
-  while (n < 160 && heap_bytes_free() > need / 2 + 1024) {
+  while (n < 160 && heap_bytes_free() > need / 2) {
     if (!(hog[n] = malloc(1024))) break;
     n++;
   }
@@ -230,6 +232,31 @@ static void scene5(GContext *ctx, GRect b) {
   fctx_deinit_context(&f);
 }
 
+static void scene6(GContext *ctx, GRect b) {
+  for (int i = 0; i < 2; i++) {
+#ifdef PBL_COLOR
+    fctx_enable_aa_8x8(i == 1);
+#endif
+    int h0 = heap_bytes_free();
+    FContext f;
+    fctx_init_context(&f, ctx);
+    APP_LOG(APP_LOG_LEVEL_INFO, "scene6: aa %d shift %d, %d bytes", f.aa, f.aa_shift, h0 - (int)heap_bytes_free());
+    fctx_set_fill_color(&f, GColorWhite);
+    fctx_set_offset(&f, FPointI(b.size.w / 2 - 45, b.size.h / 2 - 60 + i * 60));
+    // One fill per line: where lines of one fill overlap, they cancel out.
+    for (int k = 0; k < 7; k++) {
+      fctx_begin_fill(&f);
+      fctx_set_rotation(&f, TRIG_MAX_ANGLE * (2 + k * 5) / 360);
+      fctx_draw_line(&f, FPointI(20, 0), FPointI(90, 0), INT_TO_FIXED(3), FCapRound);
+      fctx_end_fill(&f);
+    }
+    fctx_deinit_context(&f);
+  }
+#ifdef PBL_COLOR
+  fctx_enable_aa_8x8(false);
+#endif
+}
+
 static void small_update(Layer *layer, GContext *ctx) {
   // The visible part of the layer, in its own coordinates.
   GRect frame = layer_get_frame(layer), bounds = layer_get_bounds(layer);
@@ -271,13 +298,15 @@ static void update(Layer *layer, GContext *ctx) {
     scene3(ctx, b);
   } else if (s_scene == 4) {
     scene4(ctx, b);
-  } else {
+  } else if (s_scene == 5) {
     scene5(ctx, b);
+  } else {
+    scene6(ctx, b);
   }
 }
 
 static void select_click(ClickRecognizerRef r, void *context) {
-  s_scene = (s_scene + 1) % 6;
+  s_scene = (s_scene + 1) % 7;
   layer_set_hidden(s_small, s_scene != 4);
   layer_mark_dirty(s_layer);
 }

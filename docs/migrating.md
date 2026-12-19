@@ -72,6 +72,7 @@ missing text. Check the loader's result while testing.
 | Positive `fctx_set_color_bias` | painted the fill's whole bounding box | thickens the shape's edges |
 | `GColorLightGray` on black and white | 50 % pattern | 75 % white |
 | `GColorDarkGray` on black and white | 50 % pattern | 25 % white |
+| Anti-aliasing | 8 x 8 in 1.6, 4 x 4 in 1.7 | 4 x 4; [`fctx_enable_aa_8x8(true)`](api/fctx.md#fctx_enable_aa_8x8) for 8 x 8 |
 | Text with a `NULL` font | crashed | draws nothing, width 0 |
 | `\n` in text | drawn as a glyph, if the font had one | starts a new line |
 | Text between letter pairs | no kerning | kerned, if the font has pairs |
@@ -79,9 +80,14 @@ missing text. Check the loader's result while testing.
 Kerning changes string widths slightly: recheck layouts that fit text
 tightly. `fctx_string_width` agrees with what is drawn.
 
+The `FCTX_AA_8X8` build flag of 1.7 is gone: call
+[`fctx_enable_aa_8x8(true)`](api/fctx.md#fctx_enable_aa_8x8) before
+`fctx_init_context` instead. To keep the edges of 1.6, call it once at startup,
+and check that the heap has room for the [buffer](memory.md#the-drawing-buffer).
+
 ## Structs
 
-`FContext` gained fields (`text_letter_spacing`, `flag_origin`) and `FFont` and `FGlyph`
+`FContext` gained fields (`text_letter_spacing`, `flag_origin`, `aa_shift`) and `FFont` and `FGlyph`
 changed layout. Code that uses the functions, or reads font metrics such as
 `font->ascent`, compiles as before. Code that walked the font's tables by
 hand must use [`ffont_glyph_info`](api/ffont.md#ffont_glyph_info) and
@@ -107,6 +113,8 @@ Worth replacing hand-made code with:
   letters around a dial one by one.
 - [`fpoint_polar`](api/fctx.md#fpoint_polar) instead of your own sine and
   cosine.
+- [`fctx_enable_aa_8x8`](api/fctx.md#fctx_enable_aa_8x8) for the few shapes whose
+  edges matter most, such as clock hands.
 - [`fctx_set_text_letter_spacing`](api/fctx.md#fctx_set_text_letter_spacing)
   and `\n` in text.
 

@@ -346,88 +346,46 @@ static void end_fill_bw(FContext* fctx) {
 
 #ifdef PBL_COLOR
 
-// 4x4 sub-pixels by default; build with FCTX_AA_8X8 defined for 8x8, which
-// takes twice the buffer for output that is hard to tell apart.
-#ifndef FCTX_AA_8X8
-// 4x4 sub-pixels, 4 flag bits per pixel: half the buffer of 8x8.
-#define SUBPIXEL_COUNT 4
-#define SUBPIXEL_SHIFT 2
-static const int32_t k_sampling_offsets[SUBPIXEL_COUNT] = {
-    1, 3, 0, 2 // 1/4ths
+// 4x4 sub-pixels, 4 flag bits per pixel, or 8x8, one byte per pixel: the
+// context's aa_shift is 2 or 3.
+static const uint8_t k_sampling_offsets[][8] = {
+    { 1, 3, 0, 2 },            // 1/4ths
+    { 2, 7, 4, 1, 6, 3, 0, 5 } // 1/8ths
 };
-#else
-// 8x8 sub-pixels, 8 flag bits (one byte) per pixel.
-#define SUBPIXEL_COUNT 8
-#define SUBPIXEL_SHIFT 3
-static const int32_t k_sampling_offsets[SUBPIXEL_COUNT] = {
-    2, 7, 4, 1, 6, 3, 0, 5 // 1/8ths
-};
-#endif
 
-/*
- * FPoint is at a scale factor of 16.  Treating FPoint coordinates as having
- * a scale factor of 16 / SUBPIXEL_COUNT, we scan in sub-pixel coordinates,
- * with sub-sub-pixel correct endpoints.
- */
-#define FIXED_POINT_SCALE_AA (FIXED_POINT_SCALE / SUBPIXEL_COUNT)
-#define FIXED_POINT_SHIFT_AA (FIXED_POINT_SHIFT - SUBPIXEL_SHIFT)
-
+static bool s_aa_8x8;
 static bool s_aa_enabled = true;
 
 // The flag buffer, read once per edge or fill rather than per sub-pixel:
 // the gbitmap getters are firmware calls on the watch.
 typedef struct {
-    GBitmap* bitmap;
     uint8_t* data;
+    const uint8_t* offsets;
     uint16_t stride;
     int16_t w;
     int16_t h;
+    uint8_t shift;
 } FlagRows;
 
 static inline FlagRows flag_rows_aa(FContext* fctx) {
     return (FlagRows){
-        fctx->flag_buffer,
         gbitmap_get_data(fctx->flag_buffer),
+        k_sampling_offsets[fctx->aa_shift - 2],
         gbitmap_get_bytes_per_row(fctx->flag_buffer),
         fctx->flag_bounds.size.w,
         fctx->flag_bounds.size.h,
+        fctx->aa_shift,
     };
 }
 
-#ifndef FCTX_AA_8X8
-// Flags live in a 1 bit bitmap 4x as wide as the buffer: pixel x is the
-// nibble at bit 4x.
-static inline void flag_row_aa(const FlagRows* f, int32_t y, uint8_t** data, int16_t* min_x, int16_t* max_x) {
-    *data = f->data + y * f->stride;
-    *min_x = 0;
-    *max_x = f->w - 1;
-}
-static inline void toggle_flag_aa(uint8_t* data, int32_t x, int32_t ySub) {
-    data[x >> 1] ^= (1 << ySub) << ((x & 1) * 4);
-}
-static inline uint8_t take_flags_aa(uint8_t* data, int32_t x) {
-    int32_t shift = (x & 1) * 4;
-    uint8_t v = (data[x >> 1] >> shift) & 0xF;
-    data[x >> 1] &= ~(0xF << shift);
+// The flags of pixel x start at bit x << shift of its row.
+static inline uint8_t take_flags_aa(uint8_t* data, int32_t x, int32_t shift) {
+    int32_t bit = x << shift;
+    uint8_t mask = ((1 << (1 << shift)) - 1) << (bit & 7);
+    uint8_t v = (data[bit >> 3] & mask) >> (bit & 7);
+    data[bit >> 3] &= ~mask;
     return v;
 }
-#else
-// ponytail: a call per sub-pixel, for circular rows; 8x8 is the opt-in mode.
-static inline void flag_row_aa(const FlagRows* f, int32_t y, uint8_t** data, int16_t* min_x, int16_t* max_x) {
-    GBitmapDataRowInfo row = gbitmap_get_data_row_info(f->bitmap, y);
-    *data = row.data;
-    *min_x = row.min_x;
-    *max_x = row.max_x;
-}
-static inline void toggle_flag_aa(uint8_t* data, int32_t x, int32_t ySub) {
-    data[x] ^= 1 << ySub;
-}
-static inline uint8_t take_flags_aa(uint8_t* data, int32_t x) {
-    uint8_t v = data[x];
-    data[x] = 0;
-    return v;
-}
-#endif
 
 // Toggles the flag for sub-pixel (x, y). Flags left of the row land on its
 // first pixel.
@@ -435,30 +393,25 @@ static inline void plot_subpixel_aa(const FlagRows* f, int32_t x, int32_t y) {
     if (y < 0) {
         return;
     }
-    int32_t pixelY = y >> SUBPIXEL_SHIFT;
+    int32_t pixelY = y >> f->shift;
     if (pixelY >= f->h) {
         return;
     }
-    int32_t ySub = y & (SUBPIXEL_COUNT - 1);
-    int32_t pixelX = (x + k_sampling_offsets[ySub]) >> SUBPIXEL_SHIFT;
-    uint8_t* data;
-    int16_t min_x, max_x;
-    flag_row_aa(f, pixelY, &data, &min_x, &max_x);
-    if (pixelX < min_x) {
-        pixelX = min_x;
-    }
-    if (pixelX <= max_x) {
-        toggle_flag_aa(data, pixelX, ySub);
+    int32_t ySub = y & ((1 << f->shift) - 1);
+    int32_t pixelX = max32((x + f->offsets[ySub]) >> f->shift, 0);
+    if (pixelX < f->w) {
+        int32_t bit = (pixelX << f->shift) + ySub;
+        f->data[pixelY * f->stride + (bit >> 3)] ^= 1 << (bit & 7);
     }
 }
 
 static void plot_edge_aa(FContext* fctx, const FPoint* a, const FPoint* b) {
     Edge edge;
-    if (!edge_begin(&edge, a, b, FIXED_POINT_SHIFT_AA)) {
+    if (!edge_begin(&edge, a, b, FIXED_POINT_SHIFT - fctx->aa_shift)) {
         return;
     }
     FlagRows f = flag_rows_aa(fctx);
-    int32_t end_y = f.h * SUBPIXEL_COUNT;
+    int32_t end_y = f.h << f.shift;
     while (edge.height > 0 && edge.y < end_y) {
         plot_subpixel_aa(&f, edge.x, edge.y);
         edge_step(&edge);
@@ -470,9 +423,10 @@ static void plot_circle_aa(FContext* fctx, const FPoint* c, fixed_t r) {
     /* Throw away the extra fixed point precision and
      * work directly in subpixels.
      */
-    r = r >> FIXED_POINT_SHIFT_AA;
-    fixed_t cx = c->x >> FIXED_POINT_SHIFT_AA;
-    fixed_t cy = c->y >> FIXED_POINT_SHIFT_AA;
+    int32_t down = FIXED_POINT_SHIFT - fctx->aa_shift;
+    r = r >> down;
+    fixed_t cx = c->x >> down;
+    fixed_t cy = c->y >> down;
     FlagRows f = flag_rows_aa(fctx);
 
     fixed_t m = r - 1;
@@ -503,47 +457,34 @@ static void plot_circle_aa(FContext* fctx, const FPoint* c, fixed_t r) {
 }
 
 // The first column in col..last with flags, or last + 1.
-static inline int16_t next_flag_aa(const uint8_t* data, int16_t col, int16_t last) {
-#ifndef FCTX_AA_8X8
-    // Two pixels per byte: col even in the low nibble, odd in the high one.
-    if (col & 1) {
+static inline int16_t next_flag_aa(const uint8_t* data, int16_t col, int16_t last, int32_t shift) {
+    int32_t per_byte = 8 >> shift; // pixels
+    if (col & (per_byte - 1)) {
         if (data[col >> 1] & 0xF0) {
             return col;
         }
         ++col;
     }
-    while (col <= last && (col & 7) && data[col >> 1] == 0) {
-        col += 2;
+    const uint8_t* p = data + (col << shift >> 3);
+    const uint8_t* end = data + (last << shift >> 3); // the last byte
+    uint32_t word;
+    while (p + 3 <= end && (memcpy(&word, p, 4), word == 0)) {
+        p += 4;
     }
-    if (col <= last && !(col & 7)) {
-        // A word of flags is 8 pixels: skip empty ones whole.
-        uint32_t word;
-        while (col + 7 <= last && (memcpy(&word, data + (col >> 1), 4), word == 0)) {
-            col += 8;
-        }
-        while (col <= last && data[col >> 1] == 0) {
-            col += 2;
-        }
+    while (p <= end && *p == 0) {
+        ++p;
     }
-    if (col <= last && !(data[col >> 1] & 0x0F)) {
+    col = (p - data) * per_byte;
+    if (col <= last && per_byte == 2 && !(*p & 0x0F)) {
         ++col;
     }
     return min32(col, last + 1);
-#else
-    uint32_t word;
-    while (col + 3 <= last && (memcpy(&word, data + col, 4), word == 0)) {
-        col += 4;
-    }
-    while (col <= last && data[col] == 0) {
-        ++col;
-    }
-    return col;
-#endif
 }
 
-// Covers dest[x0..x1] with the fill color at a / SUBPIXEL_COUNT opacity.
-static void blend_span_aa(uint8_t* dest, int16_t x0, int16_t x1, GColor8 s, int32_t a) {
-    if (a >= SUBPIXEL_COUNT) {
+// Covers dest[x0..x1] with the fill color at a / (1 << shift) opacity.
+static void blend_span_aa(uint8_t* dest, int16_t x0, int16_t x1, GColor8 s, int32_t a, int32_t shift) {
+    int32_t count = 1 << shift;
+    if (a >= count) {
         uint8_t c = s.argb & 0x3F;
         for (int16_t x = x0; x <= x1; ++x) {
             dest[x] = (dest[x] & 0xC0) | c;
@@ -552,9 +493,9 @@ static void blend_span_aa(uint8_t* dest, int16_t x0, int16_t x1, GColor8 s, int3
         GColor8 d;
         for (int16_t x = x0; x <= x1; ++x) {
             d.argb = dest[x];
-            d.r = (s.r*a + d.r*(SUBPIXEL_COUNT - a) + SUBPIXEL_COUNT / 2) / SUBPIXEL_COUNT;
-            d.g = (s.g*a + d.g*(SUBPIXEL_COUNT - a) + SUBPIXEL_COUNT / 2) / SUBPIXEL_COUNT;
-            d.b = (s.b*a + d.b*(SUBPIXEL_COUNT - a) + SUBPIXEL_COUNT / 2) / SUBPIXEL_COUNT;
+            d.r = (s.r*a + d.r*(count - a) + count / 2) >> shift;
+            d.g = (s.g*a + d.g*(count - a) + count / 2) >> shift;
+            d.b = (s.b*a + d.b*(count - a) + count / 2) >> shift;
             dest[x] = d.argb;
         }
     }
@@ -577,15 +518,13 @@ static void end_fill_aa(FContext* fctx) {
 
     FlagRows flags = flag_rows_aa(fctx);
     GColor8 s = fctx->fill_color;
-    int32_t bias = fctx->color_bias * SUBPIXEL_COUNT / 8;
+    int32_t bias = fctx->color_bias * (1 << flags.shift) / 8;
     for (int16_t row = rowMin; row <= rowMax; ++row) {
         GBitmapDataRowInfo fbRow = gbitmap_get_data_row_info(fb, row + oy);
-        uint8_t* src;
-        int16_t flagMin, flagMax;
-        flag_row_aa(&flags, row, &src, &flagMin, &flagMax);
+        uint8_t* src = flags.data + row * flags.stride;
         // Scan every flag of the extent; write only the on-screen columns.
-        int16_t first = max32(colMin, flagMin);
-        int16_t last = min32(colMax, flagMax);
+        int16_t first = max32(colMin, 0);
+        int16_t last = min32(colMax, flags.w - 1);
         int16_t spanMin = fbRow.min_x - ox;
         int16_t spanMax = fbRow.max_x - ox;
         uint8_t* dest = fbRow.data + ox;
@@ -595,24 +534,24 @@ static void end_fill_aa(FContext* fctx) {
         uint8_t mask = 0;
         int16_t col = first;
         while (col <= last) {
-            int16_t next = next_flag_aa(src, col, last);
+            int16_t next = next_flag_aa(src, col, last, flags.shift);
             int16_t end = next - 1;
             if (next == col) {
-                mask ^= take_flags_aa(src, col);
+                mask ^= take_flags_aa(src, col, flags.shift);
                 end = col;
             }
             // No coverage: outside the shape, whatever the bias.
             if (mask) {
                 int16_t x0 = max32(col, spanMin), x1 = min32(end, spanMax);
                 if (x0 <= x1) {
-                    blend_span_aa(dest, x0, x1, s, __builtin_popcount(mask) + bias);
+                    blend_span_aa(dest, x0, x1, s, __builtin_popcount(mask) + bias, flags.shift);
                 }
             }
             col = end + 1;
         }
         // An edge just right of the extent leaves its flag here: clear it.
-        if (col <= flagMax) {
-            take_flags_aa(src, col);
+        if (col < flags.w) {
+            take_flags_aa(src, col, flags.shift);
         }
     }
 
@@ -622,6 +561,10 @@ static void end_fill_aa(FContext* fctx) {
 
 void fctx_enable_aa(bool enable) {
     s_aa_enabled = enable;
+}
+
+void fctx_enable_aa_8x8(bool enable) {
+    s_aa_8x8 = enable;
 }
 
 bool fctx_is_aa_enabled(void) {
@@ -635,7 +578,6 @@ bool fctx_is_aa_enabled(void) {
 // --------------------------------------------------------------------------
 
 // ponytail: one kept buffer; contexts of different sizes in turn reallocate.
-static bool s_keep_buffer;
 static GBitmap* s_kept_buffer;
 
 static void clear_buffer(GBitmap* b) {
@@ -651,30 +593,46 @@ static void clear_buffer(GBitmap* b) {
     }
 }
 
-static GBitmap* buffer_create(GSize size, GBitmapFormat format) {
+// Set by fctx_keep_buffer, so that only an app that calls it links the code.
+static GBitmap* (*s_reuse_buffer)(GSize size, GBitmapFormat format);
+static bool (*s_store_buffer)(GBitmap* b);
+
+static GBitmap* reuse_buffer(GSize size, GBitmapFormat format) {
     GBitmap* b = s_kept_buffer;
+    s_kept_buffer = NULL;
     if (b) {
-        s_kept_buffer = NULL;
         GRect bounds = gbitmap_get_bounds(b);
-        if (gbitmap_get_format(b) == format && bounds.size.w == size.w && bounds.size.h == size.h) {
-            return b;
+        if (gbitmap_get_format(b) != format || bounds.size.w != size.w || bounds.size.h != size.h) {
+            gbitmap_destroy(b);
+            b = NULL;
         }
-        gbitmap_destroy(b);
     }
-    return gbitmap_create_blank(size, format);
+    return b;
+}
+
+static bool store_buffer(GBitmap* b) {
+    if (s_kept_buffer) {
+        return false;
+    }
+    clear_buffer(b); // in case a fill was left unfinished
+    s_kept_buffer = b;
+    return true;
+}
+
+static GBitmap* buffer_create(GSize size, GBitmapFormat format) {
+    GBitmap* b = s_reuse_buffer ? s_reuse_buffer(size, format) : NULL;
+    return b ? b : gbitmap_create_blank(size, format);
 }
 
 static void buffer_destroy(GBitmap* b) {
-    if (s_keep_buffer && !s_kept_buffer) {
-        clear_buffer(b); // in case a fill was left unfinished
-        s_kept_buffer = b;
-    } else {
+    if (!s_store_buffer || !s_store_buffer(b)) {
         gbitmap_destroy(b);
     }
 }
 
 void fctx_keep_buffer(bool keep) {
-    s_keep_buffer = keep;
+    s_reuse_buffer = keep ? reuse_buffer : NULL;
+    s_store_buffer = keep ? store_buffer : NULL;
     if (!keep && s_kept_buffer) {
         gbitmap_destroy(s_kept_buffer);
         s_kept_buffer = NULL;
@@ -697,9 +655,6 @@ static bool init_context(FContext* fctx, GContext* gctx, const GRect* rect) {
         return false;
     }
     GRect screen = gbitmap_get_bounds(frameBuffer);
-#if defined(PBL_COLOR) && defined(FCTX_AA_8X8)
-    GBitmapFormat format = gbitmap_get_format(frameBuffer);
-#endif
     graphics_release_frame_buffer(gctx, frameBuffer);
 
     GRect bounds = screen;
@@ -715,14 +670,12 @@ static bool init_context(FContext* fctx, GContext* gctx, const GRect* rect) {
 
 #ifdef PBL_COLOR
     if (s_aa_enabled) {
-#ifndef FCTX_AA_8X8
-        fctx->flag_buffer = buffer_create(GSize(bounds.size.w * 4, bounds.size.h), GBitmapFormat1Bit);
-#else
-        // The whole screen uses the frame buffer's format, which is smaller
-        // on chalk (circular rows); part of the screen is a plain rectangle.
-        bool whole = grect_equal(&bounds, &screen);
-        fctx->flag_buffer = buffer_create(bounds.size, whole ? format : GBitmapFormat8Bit);
-#endif
+        fctx->aa_shift = s_aa_8x8 ? 3 : 2;
+        fctx->flag_buffer = buffer_create(GSize(bounds.size.w << fctx->aa_shift, bounds.size.h), GBitmapFormat1Bit);
+        if (!fctx->flag_buffer && s_aa_8x8) {
+            fctx->aa_shift = 2;
+            fctx->flag_buffer = buffer_create(GSize(bounds.size.w << 2, bounds.size.h), GBitmapFormat1Bit);
+        }
         fctx->aa = (fctx->flag_buffer != NULL);
     }
 #endif
@@ -738,7 +691,7 @@ static bool init_context(FContext* fctx, GContext* gctx, const GRect* rect) {
     fctx->subpixel_adjust = -FIXED_POINT_SCALE / 2;
 #ifdef PBL_COLOR
     if (fctx->aa) {
-        fctx->subpixel_adjust = -FIXED_POINT_SCALE_AA / 2;
+        fctx->subpixel_adjust = -(FIXED_POINT_SCALE >> fctx->aa_shift) / 2;
     }
 #endif
     return true;
@@ -1376,7 +1329,9 @@ static fixed_t spacing_units(FContext* fctx) {
 }
 
 // The circle a line of text runs along.
-typedef struct {
+typedef struct TextArc {
+    // text_arc_place: called through here, so that only curved text links it.
+    void (*place)(FContext* fctx, const struct TextArc* arc, fixed_t x);
     FPoint center;
     fixed_t r;
     int32_t angle;
@@ -1384,8 +1339,7 @@ typedef struct {
 } TextArc;
 
 // Turns the context to draw at x (font units along the line) on the circle.
-// Not inlined: its stack would stay in use under every glyph drawn.
-static __attribute__((noinline)) void text_arc_place(FContext* fctx, const TextArc* arc, fixed_t x) {
+static void text_arc_place(FContext* fctx, const TextArc* arc, fixed_t x) {
     // Pixels along the circle (8 bits finer than fixed point), then the angle.
     int32_t along = div64((int64_t)x * fctx->transform_scale_to.x * 256, fctx->transform_scale_from.x);
     int32_t a = arc->angle + arc->dir * div64((int64_t)along * TRIG_ANGLE_RADIAN / 256, arc->r);
@@ -1512,7 +1466,7 @@ static void draw_text(FContext* fctx, const char* text, FFont* font, TextArc* ar
             FPoint at = FPoint(x, run.y);
             if (arc) {
                 // Each glyph stands on the circle at its middle.
-                text_arc_place(fctx, arc, x + glyph->horiz_adv_x / 2);
+                arc->place(fctx, arc, x + glyph->horiz_adv_x / 2);
                 at.x = -glyph->horiz_adv_x / 2;
             }
             fctx_draw_commands(fctx, at, path_data, glyph->path_data_length);
@@ -1541,7 +1495,7 @@ void fctx_draw_string_arc(FContext* fctx, const char* text, FFont* font, fixed_t
     FPoint offset = fctx->transform_offset;
     fixed_t rotation = fctx->transform_rotation;
     bool out = face == FTextFaceOut || (face == FTextFaceUp && cos_lookup(rotation) >= 0);
-    TextArc arc = { offset, r, rotation, out ? 1 : -1 };
+    TextArc arc = { text_arc_place, offset, r, rotation, out ? 1 : -1 };
     draw_text(fctx, text, font, &arc, alignment, anchor);
     fctx->transform_offset = offset;
     fctx->transform_rotation = rotation;
