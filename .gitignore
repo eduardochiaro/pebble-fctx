@@ -9,6 +9,7 @@ dist.zip
 dist
 
 .DS_Store
+.vscode/
 
 # Host test output
 test/out
