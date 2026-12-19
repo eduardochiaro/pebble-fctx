@@ -33,7 +33,11 @@ Released together with `@pblkit/pebble-fctx-compiler` 2.0.0.  Documentation: htt
 * Curved text, streamed fonts and `fctx_keep_buffer` are linked only into apps that use them.  Against 1.7, an app that draws only a path is 590 (color) to 870 bytes (black and white) smaller, and one that draws plain text is the same size on color and 310 smaller on black and white.
 * A streamed font keeps the last few outlines in the buffer it already had, and no longer reads flash for glyphs without one (`ffont_glyph_outline` returns `NULL` for a space).
 
+* No dependencies: UTF-8 decoding is now part of the library instead of the `pebble-utf8` package.  An app that uses `pebble-utf8` itself must list it in its own `package.json`.
+
 ### Fixed
+* Characters above U+FFFF (emoji) are skipped.  They used to draw the glyph 65536 or more code points below, if the font had it: U+1F600 drew U+F600.
+* Malformed UTF-8 no longer swallows the characters after it.
 * A positive color bias painted the whole bounding box of the fill, not only the shape.  Positive values now thicken the shape.
 * `fctx_draw_string`, `fctx_string_width` and `fctx_set_text_*` do nothing (width 0) for a `NULL` font instead of crashing.
 

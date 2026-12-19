@@ -794,6 +794,48 @@ static uint64_t render(const char* outdir, const char* variant, const Screen* sc
     return h;
 }
 
+// UTF-8 decoding, seen through the width of the text.
+static void check_utf8(void) {
+    // The kern font with its glyphs moved to one code point per UTF-8 length
+    // (and U+F600, which U+1F600 must not be taken for).
+    FFont* font = ffont_create_from_resource(RES_KERN);
+    static const uint16_t points[] = { 'A', 0xE9, 0x20AC, 0xF600 };
+    FGlyphRange* range = (FGlyphRange*)(font + 1);
+    CHECK(font->glyph_index_length >= ARRAY_LENGTH(points), "kern font has %d ranges", font->glyph_index_length);
+    font->glyph_index_length = ARRAY_LENGTH(points);
+    font->kern_table_length = 0;
+    int32_t adv[ARRAY_LENGTH(points)];
+    for (size_t i = 0; i < ARRAY_LENGTH(points); i++) {
+        CHECK(range[i].end - range[i].begin == 1, "kern font range %d", (int)i);
+        range[i] = (FGlyphRange) { .begin = points[i], .end = points[i] + 1 };
+    }
+    for (size_t i = 0; i < ARRAY_LENGTH(points); i++) {
+        adv[i] = ffont_glyph_info(font, points[i])->horiz_adv_x;
+    }
+    const struct { const char* text; int count[ARRAY_LENGTH(points)]; } k[] = {
+        { "A\xC3\xA9\xE2\x82\xAC\xEF\x98\x80" "A", { 2, 1, 1, 1 } },
+        { "A\xF0\x9F\x98\x80" "A", { 2 } },       // emoji: skipped
+        { "\xA9\x80\x81" "A", { 1 } },            // stray continuation bytes
+        { "\xC3" "A\xE2\x82" "A\xF0" "A", { 3 } }, // cut short: the next one counts
+        { "\xC3\xC3\xA9", { 0, 1 } },
+        { "\xE2\x82\n\xC3\xA9", { 0, 1 } },       // cut short by a line break
+        { "A\xFF\xFE" "A", { 2 } },
+        { "A\xC3", { 1 } },                        // cut short by the end
+        { "A\xF0\x9F\x98", { 1 } },
+    };
+    FContext f = { 0 };
+    f.transform_scale_from = f.transform_scale_to = FPoint(1, 1); // width in font units
+    for (size_t i = 0; i < ARRAY_LENGTH(k); i++) {
+        int32_t want = 0;
+        for (size_t j = 0; j < ARRAY_LENGTH(points); j++) {
+            want += k[i].count[j] * adv[j];
+        }
+        int32_t got = fctx_string_width(&f, k[i].text, font);
+        CHECK(got == want, "utf-8 case %d: width %d, expected %d", (int)i, (int)got, (int)want);
+    }
+    ffont_destroy(font);
+}
+
 int main(int argc, char** argv) {
     if (argc != 3) {
         fprintf(stderr, "usage: %s <outdir> <variant>\n", argv[0]);
@@ -883,6 +925,7 @@ int main(int argc, char** argv) {
     CHECK(fctx_string_width(&f, "AA", kern) == 2 * A->horiz_adv_x * 100 / 72, "unkerned width");
     fctx_deinit_context(&f);
     stub_screen_destroy(ctx);
+    check_utf8();
 
 #ifdef PBL_COLOR
     fctx_enable_aa(true);

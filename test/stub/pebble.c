@@ -165,23 +165,6 @@ size_t resource_load(ResHandle h, uint8_t* buffer, size_t max_length) {
     return resource_load_byte_range(h, 0, buffer, max_length);
 }
 
-// pebble-utf8 ships ARM binaries only: same contract, host build.
-uint16_t utf8_decode_byte(uint8_t byte, uint16_t* state, uint16_t* cp) {
-    // state: number of continuation bytes still expected.
-    if (*state == 0) {
-        if (byte < 0x80) { *cp = byte; return 0; }
-        if ((byte & 0xE0) == 0xC0) { *cp = byte & 0x1F; *state = 1; return 1; }
-        if ((byte & 0xF0) == 0xE0) { *cp = byte & 0x0F; *state = 2; return 2; }
-        return *state = 0xFFFF; // 4 byte sequences are outside uint16_t
-    }
-    if (*state == 0xFFFF || (byte & 0xC0) != 0x80) {
-        *state = (byte & 0xC0) == 0x80 ? 0xFFFF : 0;
-        return *state ? *state : utf8_decode_byte(byte, state, cp);
-    }
-    *cp = (*cp << 6) | (byte & 0x3F);
-    return --*state;
-}
-
 GRect layer_get_frame(const Layer* layer) { return layer->frame; }
 GRect layer_get_bounds(const Layer* layer) { return layer->bounds; }
 

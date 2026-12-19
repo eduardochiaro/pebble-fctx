@@ -20,9 +20,6 @@
   "keywords": [
     "pebble-package"
   ],
-  "dependencies": {
-    "pebble-utf8": "^1.0.4"
-  },
   "pebble": {
     "projectType": "package",
     "sdkVersion": "3",

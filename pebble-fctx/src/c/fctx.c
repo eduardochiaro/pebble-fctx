@@ -3,7 +3,6 @@
 #include "ffont.h"
 #include <stdlib.h>
 #include <string.h>
-#include <pebble-utf8/pebble-utf8.h>
 
 /*
  * Credit where credit is due:
@@ -1353,16 +1352,29 @@ typedef struct {
     fixed_t y;
 } TextRun;
 
+// Reads one UTF-8 character and moves *text past it, never past a '\n' or the
+// terminator. Returns 0 for malformed bytes, which are skipped, and for code
+// points above U+FFFF, which fonts do not have.
+static uint16_t next_code_point(const char** text) {
+    uint8_t lead = *(*text)++;
+    if (lead < 0x80) {
+        return lead;
+    }
+    int32_t more = (lead >= 0xC0) + (lead >= 0xE0) + (lead >= 0xF0);
+    uint32_t code_point = lead & (0x3F >> more);
+    for (; more && (**text & 0xC0) == 0x80; --more) {
+        code_point = code_point << 6 | (*(*text)++ & 0x3F);
+    }
+    return (lead >= 0xC0 && !more && code_point <= 0xFFFF) ? code_point : 0;
+}
+
 // The next glyph of the line at *text, NULL at its end: *text is then on the
 // '\n' or the terminator. Moves *x, in font units, past prev and the gap.
 static __attribute__((noinline)) FGlyph* next_glyph(const TextRun* run, const char** text, FGlyph* prev, fixed_t* x) {
-    uint16_t code_point;
-    uint16_t decode_state = 0;
     FGlyph* glyph = NULL;
     while (!glyph && **text && **text != '\n') {
-        if (0 == utf8_decode_byte(*(*text)++, &decode_state, &code_point)) {
-            glyph = ffont_glyph_info(run->font, code_point);
-        }
+        uint16_t code_point = next_code_point(text);
+        glyph = code_point ? ffont_glyph_info(run->font, code_point) : NULL;
     }
     if (prev) {
         *x += prev->horiz_adv_x + (glyph ? ffont_kerning(run->font, prev, glyph) + run->spacing : 0);
