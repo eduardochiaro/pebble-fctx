@@ -139,12 +139,12 @@ draws its own thick lines and curved text; the 2.0 build uses
 
 | | 1.6.5 | 2.0 | Time saved | App code and data |
 |---|---|---|---|---|
-| basalt | 17.1 | 11.7 | 31% | +1,826 bytes |
-| chalk | 17.8 | 13.4 | 25% | +1,794 bytes |
-| diorite | 14.8 | 11.1 | 25% | +2,162 bytes |
-| flint | 10.2 | 8.2 | 19% | +2,162 bytes |
-| emery | 34.1 | 20.5 | 40% | +1,718 bytes |
-| gabbro | 39.6 | 22.9 | 42% | +1,696 bytes |
+| basalt | 17.1 ms | 11.7 ms | 31% | +1,826 bytes |
+| chalk | 17.8 ms | 13.4 ms | 25% | +1,794 bytes |
+| diorite | 14.8 ms | 11.1 ms | 25% | +2,162 bytes |
+| flint | 10.2 ms | 8.2 ms | 19% | +2,162 bytes |
+| emery | 34.1 ms | 20.5 ms | 40% | +1,718 bytes |
+| gabbro | 39.6 ms | 22.9 ms | 42% | +1,696 bytes |
 
 No face was slower. On color watches the drawing buffer is also about half the
 size or less: 1.6.5 uses what [The drawing buffer](#the-drawing-buffer) lists
@@ -156,13 +156,13 @@ In microseconds, each in its own context and fill, with the font in RAM:
 
 | | basalt 1.6.5 | basalt 2.0 | basalt 2.0, 8 x 8 | diorite 1.6.5 | diorite 2.0 |
 |---|---|---|---|---|---|
-| Circle, radius 60 | 806 | 208 | 274 | 328 | 91 |
-| 60 point polygon, radius 60 | 794 | 227 | 303 | 326 | 113 |
-| 60 tick marks, 10 x 1 px | 1,064 | 471 | 678 | 480 | 237 |
-| "12:34", 40 px tall | 679 | 365 | 475 | 329 | 221 |
-| "San Diego 123", 9 px tall | 538 | 376 | 440 | 383 | 281 |
-| Ten `fctx_string_width` calls | 51 | 51 | 54 | 48 | 57 |
-| Empty fill | 40 | 32 | 34 | 35 | 36 |
+| Circle, radius 60 | 806 µs | 208 µs | 274 µs | 328 µs | 91 µs |
+| 60 point polygon, radius 60 | 794 µs | 227 µs | 303 µs | 326 µs | 113 µs |
+| 60 tick marks, 10 x 1 px | 1,064 µs | 471 µs | 678 µs | 480 µs | 237 µs |
+| "12:34", 40 px tall | 679 µs | 365 µs | 475 µs | 329 µs | 221 µs |
+| "San Diego 123", 9 px tall | 538 µs | 376 µs | 440 µs | 383 µs | 281 µs |
+| Ten `fctx_string_width` calls | 51 µs | 51 µs | 54 µs | 48 µs | 57 µs |
+| Empty fill | 40 µs | 32 µs | 34 µs | 35 µs | 36 µs |
 
 1.6.5 always samples 8 x 8 on color watches, so compare it with the 8 x 8
 column for the same edges, and with the 4 x 4 one for the default.
