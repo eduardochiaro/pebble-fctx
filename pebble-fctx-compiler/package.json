@@ -1,0 +1,45 @@
+{
+  "author": "JR Mobley",
+  "contributors": [
+    "Eduardo Chiaro"
+  ],
+  "name": "@pblkit/pebble-fctx-compiler",
+  "description": "Compiles fonts (TTF, OTF, WOFF, SVG) and SVG paths into binary resources for the pebble-fctx library.",
+  "version": "2.0.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eduardochiaro/pebble-fctx.git",
+    "directory": "pebble-fctx-compiler"
+  },
+  "bugs": "https://github.com/eduardochiaro/pebble-fctx/issues",
+  "bin": {
+    "fctx-compiler": "./fctx-compiler.js"
+  },
+  "files": [
+    "fctx-compiler.js",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "test": "node test.js"
+  },
+  "keywords": [
+    "pebble",
+    "pebble-fctx",
+    "font",
+    "svg",
+    "ttf",
+    "otf",
+    "compiler"
+  ],
+  "dependencies": {
+    "opentype.js": "^2.0.2",
+    "pathkit-wasm": "^1.0.0",
+    "svg-path-parser": "^1.1.0",
+    "xml2js": "^0.6.2"
+  },
+  "engines": {
+    "node": ">=18.3"
+  },
+  "homepage": "https://eduardochiaro.github.io/pebble-fctx/fonts.html"
+}

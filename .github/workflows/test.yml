@@ -1,0 +1,25 @@
+name: Test
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - run: sudo apt-get update && sudo apt-get install -y zlib1g-dev
+      - run: npm --prefix pebble-fctx-compiler ci
+      - run: npm test
+      # The rendered images, to compare with test/golden
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: rendered
+          path: test/out/*.png
+          if-no-files-found: ignore

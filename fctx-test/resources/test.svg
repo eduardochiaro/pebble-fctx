@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 90">
+  <defs>
+    <!-- dome (leaves a cubic control point behind), then S after L, a 270 degree arc,
+         and a ring of absolute and relative half-circle arcs -->
+    <path id="test" d="M5 20 C5 0 35 0 35 20 Z
+      M45 20 L60 20 S80 0 100 20 L100 30 L45 30 Z
+      M20 65 L20 50 A15 15 0 1 0 35 65 Z
+      M70 40 A25 25 0 0 1 70 90 A25 25 0 0 1 70 40 Z
+      M70 52 a13 13 0 0 0 0 26 a13 13 0 0 0 0 -26 Z"/>
+  </defs>
+</svg>
