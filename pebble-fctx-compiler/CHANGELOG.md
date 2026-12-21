@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.0.1
+* Fixed: the package had no `fctx-compiler` command. npm 11 drops a `bin` path that starts with `./`, which 2.0.0 used.
+
 ## v2.0.0
 * Released with pebble-fctx 2.0.0.  Guide: https://eduardochiaro.github.io/pebble-fctx/fonts.html
 * Writes font format v2, which pebble-fctx 2 requires (and 1.x cannot read): a magic number and version, 32 bit glyph offsets (no 64 KB limit on fonts) and a kerning table.
