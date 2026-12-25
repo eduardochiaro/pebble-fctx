@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Keeps the docs site in step with the code (run by npm test):
-// - every function declared in pebble-fctx/include/*.h has a heading in docs/api/;
-// - every recipe in docs/recipes.md is the code in test/recipes.c;
+// - every function declared in <library>/include/*.h has a heading in its API
+//   pages, docs/<library>/api*;
+// - every recipe in the docs is the code in the library's test file;
 // - every relative link and image in docs/ points at a file that exists.
 'use strict';
 const fs = require('fs');
@@ -20,30 +21,39 @@ function markdownFiles(dir) {
     });
 }
 
-// Functions: declarations start at column 0, outside #define and typedef.
-const headings = markdownFiles(path.join(docs, 'api'))
-    .flatMap((f) => fs.readFileSync(f, 'utf8').split('\n'))
-    .filter((l) => l.startsWith('#'))
-    .join('\n');
-for (const h of fs.readdirSync(path.join(root, 'pebble-fctx/include'))) {
-    for (const line of read(`pebble-fctx/include/${h}`).split('\n')) {
-        if (!/^[A-Za-z]/.test(line) || /^(typedef|#)/.test(line)) continue;
-        const m = line.match(/\b([a-z][a-z0-9_]*)\s*\(/);
-        if (m && !new RegExp(`\\b${m[1]}\\b`).test(headings)) {
-            errors.push(`include/${h}: ${m[1]} has no heading in docs/api/`);
+const libraries = [
+    { name: 'pebble-fctx', recipes: 'test/recipes.c' },
+    { name: 'pebble-frame-cache', recipes: 'test/frame_cache.c' },
+];
+for (const { name, recipes } of libraries) {
+    const pages = markdownFiles(path.join(docs, name));
+
+    // Functions: declarations start at column 0, outside #define and typedef.
+    const headings = pages
+        .filter((f) => path.relative(path.join(docs, name), f).startsWith('api'))
+        .flatMap((f) => fs.readFileSync(f, 'utf8').split('\n'))
+        .filter((l) => l.startsWith('#'))
+        .join('\n');
+    for (const h of fs.readdirSync(path.join(root, name, 'include')).filter((f) => f.endsWith('.h'))) {
+        for (const line of read(`${name}/include/${h}`).split('\n')) {
+            if (!/^[A-Za-z]/.test(line) || /^(typedef|#)/.test(line)) continue;
+            const m = line.match(/\b([a-z][a-z0-9_]*)\s*\(/);
+            if (m && !new RegExp(`\\b${m[1]}\\b`).test(headings)) {
+                errors.push(`${name}/include/${h}: ${m[1]} has no heading in docs/${name}/api`);
+            }
         }
     }
-}
 
-// Recipes: the code block after <!-- recipe: name --> equals the block in
-// test/recipes.c.
-const sources = Object.fromEntries(
-    [...read('test/recipes.c').matchAll(/\/\/ recipe: (\S+)\n([\s\S]*?)\n\/\/ end recipe/g)].map((m) => [m[1], m[2]]));
-const shown = Object.fromEntries(
-    [...read('docs/recipes.md').matchAll(/<!-- recipe: (\S+) -->\n```c\n([\s\S]*?)\n```/g)].map((m) => [m[1], m[2]]));
-for (const name of new Set([...Object.keys(sources), ...Object.keys(shown)])) {
-    if (sources[name] !== shown[name]) {
-        errors.push(`recipe ${name}: docs/recipes.md differs from test/recipes.c (copy it over)`);
+    // Recipes: the code block after <!-- recipe: name --> equals the block in
+    // the test file.
+    const sources = Object.fromEntries(
+        [...read(recipes).matchAll(/\/\/ recipe: (\S+)\n([\s\S]*?)\n\/\/ end recipe/g)].map((m) => [m[1], m[2]]));
+    const shown = Object.fromEntries(pages.flatMap((f) =>
+        [...fs.readFileSync(f, 'utf8').matchAll(/<!-- recipe: (\S+) -->\n```c\n([\s\S]*?)\n```/g)].map((m) => [m[1], m[2]])));
+    for (const recipe of new Set([...Object.keys(sources), ...Object.keys(shown)])) {
+        if (sources[recipe] !== shown[recipe]) {
+            errors.push(`recipe ${recipe}: docs/${name} differs from ${recipes} (copy it over)`);
+        }
     }
 }
 

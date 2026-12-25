@@ -1,5 +1,5 @@
-// Host stand-in for the parts of the Pebble SDK that pebble-fctx uses.
-// ponytail: only what the library and the test scenes call; add as needed.
+// Host stand-in for the parts of the Pebble SDK that the libraries use.
+// ponytail: only what they and the test scenes call; add as needed.
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
@@ -81,6 +81,8 @@ typedef struct GContext GContext;
 GBitmap* graphics_capture_frame_buffer(GContext* ctx);
 bool graphics_release_frame_buffer(GContext* ctx, GBitmap* fb);
 
+size_t heap_bytes_free(void);
+
 typedef struct Layer {
     struct Layer* parent;
     GRect frame;
@@ -121,6 +123,8 @@ void stub_screen_destroy(GContext* ctx);
 GBitmap* stub_screen_bitmap(GContext* ctx);
 // gbitmap_create_blank fails for buffers larger than this (0: no limit).
 extern size_t stub_bitmap_limit;
+// What heap_bytes_free returns. malloc does not go by it.
+extern size_t stub_heap_free;
 // Live bitmaps, to catch leaks.
 extern int stub_bitmap_count;
 // resource_get_handle(id) returns stub_resources[id].

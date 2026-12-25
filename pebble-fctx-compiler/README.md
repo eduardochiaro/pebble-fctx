@@ -84,4 +84,4 @@ TrueType and variable fonts often draw a glyph as overlapping pieces (the two st
 
 ### Changes
 
-See the [changelog](https://github.com/eduardochiaro/pebble-fctx/blob/main/pebble-fctx-compiler/CHANGELOG.md).
+See the [changelog](https://github.com/eduardochiaro/pblkit/blob/main/pebble-fctx-compiler/CHANGELOG.md).

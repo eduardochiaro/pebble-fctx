@@ -1,10 +1,12 @@
+<img src="docs/assets/logo.svg" alt="pblkit logo" width="96" height="96">
+
 # pebble-fctx
 
 Anti-aliased vector drawing and scalable fonts for Pebble watches.
 
 fctx fills shapes with sub-pixel precision, anti-aliased on color watches and dithered on black and white ones: lines, arcs, rounded rectangles, Bézier paths, paths compiled from SVG, and text in any TrueType, OpenType or SVG font, at any size and angle.  It runs on every Pebble: aplite, basalt, chalk, diorite, emery, flint and gabbro.
 
-**Documentation: [eduardochiaro.github.io/pebble-fctx](https://eduardochiaro.github.io/pebble-fctx/)** (also readable here, in [`docs/`](docs/index.md)): getting started, concepts, recipes, the API reference and the compiler.
+**Documentation: [pblkit.com](https://pblkit.com/)** (also readable here, in [`docs/`](docs/index.md)): getting started, concepts, recipes, the API reference and the compiler.
 
 Maintained fork of [jrmobley/pebble-fctx](https://github.com/jrmobley/pebble-fctx), published as `@pblkit/pebble-fctx`.
 
@@ -34,7 +36,7 @@ static void update(Layer* layer, GContext* ctx) {
 }
 ```
 
-Coming from 1.x? Fonts must be recompiled: see [Migrating from 1.x](docs/migrating.md).
+Coming from 1.x? Fonts must be recompiled: see [Migrating from 1.x](docs/pebble-fctx/migrating.md).
 
 ## Repository
 
@@ -42,6 +44,7 @@ Coming from 1.x? Fonts must be recompiled: see [Migrating from 1.x](docs/migrati
 |---|---|
 | `pebble-fctx/` | The library, `@pblkit/pebble-fctx` |
 | `pebble-fctx-compiler/` | The compiler, `@pblkit/pebble-fctx-compiler` |
+| `pebble-frame-cache/` | The screen cache, `@pblkit/pebble-frame-cache`: redraw only what moves |
 | `docs/` | The documentation site (GitHub Pages) |
 | `test/` | Host tests: the library compiled on your computer against a stand-in SDK, every scene compared with `test/golden/` |
 | `fctx-test/` | A test app for the emulator |

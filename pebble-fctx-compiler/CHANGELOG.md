@@ -1,10 +1,13 @@
 # Changelog
 
+## v2.0.2
+* The repository is now [eduardochiaro/pblkit](https://github.com/eduardochiaro/pblkit) and the documentation is at https://pblkit.com/fonts.html: links updated.  No change to the compiler; the package name stays the same.
+
 ## v2.0.1
 * Fixed: the package had no `fctx-compiler` command. npm 11 drops a `bin` path that starts with `./`, which 2.0.0 used.
 
 ## v2.0.0
-* Released with pebble-fctx 2.0.0.  Guide: https://eduardochiaro.github.io/pebble-fctx/fonts.html
+* Released with pebble-fctx 2.0.0.  Guide: https://pblkit.com/fonts.html
 * Writes font format v2, which pebble-fctx 2 requires (and 1.x cannot read): a magic number and version, 32 bit glyph offsets (no 64 KB limit on fonts) and a kerning table.
 * Reads TTF, OTF and WOFF fonts directly (with [opentype.js](https://github.com/opentypejs/opentype.js)): no conversion to an SVG font first.
 * Kerning: GPOS pair adjustments and `kern` tables from TTF/OTF, `<hkern>` from SVG fonts.  `--no-kerning` leaves it out.

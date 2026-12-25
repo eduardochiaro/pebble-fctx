@@ -4,7 +4,7 @@ Anti-aliased vector drawing and scalable fonts for Pebble watches.
 
 fctx fills shapes with sub-pixel precision, anti-aliased on color watches and dithered on black and white ones: lines, arcs, rounded rectangles, Bézier paths, paths compiled from SVG, and text in any TrueType, OpenType or SVG font, at any size and angle.  It runs on every Pebble: aplite, basalt, chalk, diorite, emery, flint and gabbro.
 
-**Documentation: [eduardochiaro.github.io/pebble-fctx](https://eduardochiaro.github.io/pebble-fctx/)**: getting started, concepts, recipes, the API reference and the compiler.
+**Documentation: [pblkit.com](https://pblkit.com/)**: getting started, concepts, recipes, the API reference and the compiler.
 
 Maintained fork of [jrmobley/pebble-fctx](https://github.com/jrmobley/pebble-fctx), published as `@pblkit/pebble-fctx`.
 
@@ -34,6 +34,6 @@ static void update(Layer* layer, GContext* ctx) {
 }
 ```
 
-Coming from 1.x? Fonts must be recompiled: see [Migrating from 1.x](https://eduardochiaro.github.io/pebble-fctx/migrating.html).
+Coming from 1.x? Fonts must be recompiled: see [Migrating from 1.x](https://pblkit.com/migrating.html).
 
-Source, tests and changelog: [github.com/eduardochiaro/pebble-fctx](https://github.com/eduardochiaro/pebble-fctx).  MIT licensed.
+Source, tests and changelog: [github.com/eduardochiaro/pblkit](https://github.com/eduardochiaro/pblkit).  MIT licensed.

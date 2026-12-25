@@ -3,58 +3,45 @@ title: Home
 nav_order: 1
 ---
 
-# pebble-fctx
+# pblkit
 
-Anti-aliased vector drawing and scalable fonts for Pebble watches.
+C libraries for Pebble watchfaces and apps.
 {: .fs-6 .fw-300 }
 
-fctx fills shapes with sub-pixel precision (1/16 of a pixel), anti-aliased on
-color watches and dithered on black and white ones. It draws lines, arcs,
-rounded rectangles, Bézier paths, paths compiled from SVG, and text in any
-TrueType, OpenType or SVG font, at any size and angle.
+Each library is a package of its own: install only the ones you need.
+
+## Libraries
+
+### [pebble-fctx](pebble-fctx/index.md)
+
+Anti-aliased vector drawing and scalable fonts: lines, arcs, rounded
+rectangles, Bézier paths, paths compiled from SVG, and text in any TrueType,
+OpenType or SVG font, at any size and angle.
 
 <p class="screens">
-<img src="images/color-rect-recipe-analog-clock.png" alt="Analog clock with tick marks and round-capped hands">
-<img src="images/color-round-recipe-progress-ring.png" alt="Progress ring at 70 percent on a round screen">
-<img src="images/color-rect-recipe-digital-clock.png" alt="Digital clock, 12:34, with the date under it">
-<img src="images/bw-rect-recipe-svg-icon.png" alt="Heart icons at three sizes on a black and white screen">
+<img src="pebble-fctx/images/color-rect-recipe-analog-clock.png" alt="Analog clock with tick marks and round-capped hands">
+<img src="pebble-fctx/images/color-round-recipe-progress-ring.png" alt="Progress ring at 70 percent on a round screen">
+<img src="pebble-fctx/images/color-rect-recipe-digital-clock.png" alt="Digital clock, 12:34, with the date under it">
 </p>
 
-Every picture on this site is rendered by the library's own tests, from the
-code shown next to it.
+    pebble package install @pblkit/pebble-fctx
 
-## In 30 seconds
+[Getting started](pebble-fctx/getting-started.md) ·
+[Recipes](pebble-fctx/recipes.md) ·
+[API reference](pebble-fctx/api/index.md) ·
+[Fonts and the compiler](pebble-fctx/fonts.md)
 
-```c
-#include <@pblkit/pebble-fctx/fctx.h>
+### [pebble-frame-cache](pebble-frame-cache/index.md)
 
-static void update(Layer* layer, GContext* ctx) {
-    GRect bounds = layer_get_bounds(layer);
-    FContext f;
-    fctx_init_context(&f, ctx);
-    fctx_set_fill_color(&f, GColorOrange);
-    fctx_begin_fill(&f);
-    // A ring, 70 % of the way round, 10 px wide.
-    fctx_draw_arc(&f, g2fpoint(grect_center_point(&bounds)),
-                  INT_TO_FIXED(50), INT_TO_FIXED(60), 0, TRIG_MAX_ANGLE * 70 / 100);
-    fctx_end_fill(&f);
-    fctx_deinit_context(&f);
-}
-```
+Keeps a compressed copy of the drawn screen, so that a watchface redraws only
+what moves. Draw the dial once, then just the hands on each tick.
 
-## Two packages
+    pebble package install @pblkit/pebble-frame-cache
 
-| Package | What it is |
-|---|---|
-| [`@pblkit/pebble-fctx`](https://www.npmjs.com/package/@pblkit/pebble-fctx) | The C library, a Pebble package. Runs on every Pebble: aplite, basalt, chalk, diorite, emery, flint, gabbro. |
-| [`@pblkit/pebble-fctx-compiler`](https://www.npmjs.com/package/@pblkit/pebble-fctx-compiler) | A Node.js tool that turns fonts and SVG paths into the resources the library draws. |
+[A cached dial](pebble-frame-cache/index.md#a-cached-dial) ·
+[API reference](pebble-frame-cache/api.md)
 
-## Where next
+## Source
 
-- [Getting started](getting-started.md): install, a first watchface, build.
-- [Concepts](concepts.md): fixed point, fills, transforms, anti-aliasing.
-- [Recipes](recipes.md): analog hands, progress rings, digital clocks, curved text, icons.
-- [API reference](api/index.md): every function.
-- [Fonts and the compiler](fonts.md): from a `.ttf` to text on the watch.
-- [Memory and performance](memory.md): what it costs on a 64 KB watch.
-- [Migrating from 1.x](migrating.md).
+Everything is in one repository, [eduardochiaro/pblkit](https://github.com/eduardochiaro/pblkit),
+and on npm under [`@pblkit`](https://www.npmjs.com/org/pblkit). MIT licensed.

@@ -3,6 +3,9 @@
 
 size_t stub_bitmap_limit;
 int stub_bitmap_count;
+size_t stub_heap_free = SIZE_MAX;
+
+size_t heap_bytes_free(void) { return stub_heap_free; }
 
 struct GBitmap {
     GSize size;

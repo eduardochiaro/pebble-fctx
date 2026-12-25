@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="pblkit">
+  <rect x="8" y="3" width="48" height="58" rx="14" fill="#1c1917"/>
+  <rect x="14" y="9" width="36" height="46" rx="8" fill="#c2410c"/>
+  <g fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round">
+    <path d="M23 26V47"/>
+    <circle cx="32" cy="26" r="9"/>
+  </g>
+</svg>

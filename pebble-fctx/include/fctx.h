@@ -2,7 +2,7 @@
 #pragma once
 #include "pebble.h"
 
-#define FCTX_VERSION 0x020000 // 2.0.0
+#define FCTX_VERSION 0x020001 // 2.0.1
 
 // -----------------------------------------------------------------------------
 // Fixed point graphics context.

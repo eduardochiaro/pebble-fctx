@@ -1,4 +1,4 @@
-// Recipes from docs/recipes.md. Each block between "// recipe: <name>" and
+// Recipes from docs/pebble-fctx/recipes.md. Each block between "// recipe: <name>" and
 // "// end recipe" is copied verbatim into the docs (test/check-docs.js fails
 // if they differ), and rendered by render.c into test/golden/*-recipe-*.png,
 // so the code and the picture on the page are the ones tested here.

@@ -1,6 +1,8 @@
 ---
 title: Migrating from 1.x
-nav_order: 8
+parent: pebble-fctx
+nav_order: 7
+redirect_from: /migrating.html
 ---
 
 # Migrating from 1.x

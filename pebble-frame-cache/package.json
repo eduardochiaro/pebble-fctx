@@ -1,0 +1,37 @@
+{
+  "name": "@pblkit/pebble-frame-cache",
+  "description": "Keeps a compressed copy of the drawn screen on Pebble watches, to redraw only what moves.",
+  "author": "Eduardo Chiaro",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eduardochiaro/pblkit.git",
+    "directory": "pebble-frame-cache"
+  },
+  "bugs": "https://github.com/eduardochiaro/pblkit/issues",
+  "files": [
+    "dist.zip",
+    "CHANGELOG.md"
+  ],
+  "keywords": [
+    "pebble-package"
+  ],
+  "pebble": {
+    "projectType": "package",
+    "sdkVersion": "3",
+    "targetPlatforms": [
+      "aplite",
+      "basalt",
+      "chalk",
+      "diorite",
+      "emery",
+      "flint",
+      "gabbro"
+    ],
+    "resources": {
+      "media": []
+    }
+  },
+  "homepage": "https://pblkit.com/pebble-frame-cache/"
+}

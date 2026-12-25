@@ -1,6 +1,8 @@
 ---
 title: Fonts and the compiler
-nav_order: 4
+parent: pebble-fctx
+nav_order: 3
+redirect_from: /fonts.html
 ---
 
 # Fonts and the compiler

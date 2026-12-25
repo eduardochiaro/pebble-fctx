@@ -1,16 +1,14 @@
-// Site mark: a small watch-shaped square before the title.
+// Site mark: the logo before the title. The URL is relative to assets/css/.
 .site-title {
   font-weight: 700;
   letter-spacing: -0.01em;
   &::before {
     content: "";
     flex: none;
-    width: 0.9em;
-    height: 1.1em;
-    margin-right: 0.5em;
-    border-radius: 0.25em;
-    background: $link-color;
-    box-shadow: inset 0 0 0 0.18em #1c1917;
+    width: 1.5em;
+    height: 1.5em;
+    margin-right: 0.3em;
+    background: url("../logo.svg") center / contain no-repeat;
   }
 }
 

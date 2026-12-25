@@ -1,7 +1,10 @@
 # Changelog
 
+## v2.0.1
+* The repository is now [eduardochiaro/pblkit](https://github.com/eduardochiaro/pblkit) and the documentation is at https://pblkit.com/: links updated.  No change to the drawing code; the package name stays the same.
+
 ## v2.0.0
-Released together with `@pblkit/pebble-fctx-compiler` 2.0.0.  Documentation: https://eduardochiaro.github.io/pebble-fctx/ (also in `docs/`).  Upgrading: [Migrating from 1.x](../docs/migrating.md).
+Released together with `@pblkit/pebble-fctx-compiler` 2.0.0.  Documentation: https://pblkit.com/ (also in `docs/`).  Upgrading: [Migrating from 1.x](../docs/pebble-fctx/migrating.md).
 
 ### Breaking
 * **Font format v2.**  Fonts must be compiled with `@pblkit/pebble-fctx-compiler` 2, or upgraded with `fctx-compiler old.ffont`.  The loaders return `NULL` for a 1.x font and log `fctx: font format v1, recompile it with fctx-compiler 2`.  The new format has a magic number and version, 32 bit glyph offsets (no 64 KB limit) and a kerning table.  `FFont` gains `magic`, `version` and `kern_table_length`; `FGlyph.path_data_offset` is 32 bit.  `.fpath` files are unchanged.
@@ -25,7 +28,7 @@ Released together with `@pblkit/pebble-fctx-compiler` 2.0.0.  Documentation: htt
 * The compiler lives in this repository, in `pebble-fctx-compiler/`.  It reads TTF/OTF/WOFF directly, merges overlapping contours (which the even-odd fill turned into holes, seen as gray specks at stroke joins), selects glyphs with `--chars`, and compiles any `<path id>` in an SVG with its transforms.  See its [changelog](../pebble-fctx-compiler/CHANGELOG.md).
 
 ### Changed
-* Faster fills: `fctx_end_fill` skips empty flag words and fills runs of pixels at once instead of testing every pixel.  On the host benchmark (200x228 screen) a large circle takes 12 us instead of 94 us with anti-aliasing and 6 us instead of 82 us in black and white; a 48 px "12:34" takes 20 us instead of 31 us (AA) and 10 us instead of 21 us (BW).  Output is pixel-identical.  In the emulators a whole watchface redraws 19-42% faster than with 1.6.5: see the [benchmarks](../docs/memory.md#benchmarks).
+* Faster fills: `fctx_end_fill` skips empty flag words and fills runs of pixels at once instead of testing every pixel.  On the host benchmark (200x228 screen) a large circle takes 12 us instead of 94 us with anti-aliasing and 6 us instead of 82 us in black and white; a 48 px "12:34" takes 20 us instead of 31 us (AA) and 10 us instead of 21 us (BW).  Output is pixel-identical.  In the emulators a whole watchface redraws 19-42% faster than with 1.6.5: see the [benchmarks](../docs/pebble-fctx/memory.md#benchmarks).
 * Anti-aliased plotting reads the flag buffer's address once per edge instead of once per sub-pixel.
 * 64 bit divisions go through a small helper instead of the compiler's library routine: about 1.4 KB less code in an app, and less work per point and edge.
 * Curves are flattened to within 3/16 pixel instead of 1/8: about a quarter fewer edges in small text, a shade's difference on about 0.1 % of pixels.

@@ -1,6 +1,7 @@
 ---
 title: Recipes
-nav_order: 7
+parent: pebble-fctx
+nav_order: 6
 ---
 
 # Recipes

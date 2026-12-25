@@ -5,14 +5,14 @@
   ],
   "name": "@pblkit/pebble-fctx-compiler",
   "description": "Compiles fonts (TTF, OTF, WOFF, SVG) and SVG paths into binary resources for the pebble-fctx library.",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/eduardochiaro/pebble-fctx.git",
+    "url": "git+https://github.com/eduardochiaro/pblkit.git",
     "directory": "pebble-fctx-compiler"
   },
-  "bugs": "https://github.com/eduardochiaro/pebble-fctx/issues",
+  "bugs": "https://github.com/eduardochiaro/pblkit/issues",
   "bin": {
     "fctx-compiler": "fctx-compiler.js"
   },
@@ -41,5 +41,5 @@
   "engines": {
     "node": ">=18.3"
   },
-  "homepage": "https://eduardochiaro.github.io/pebble-fctx/fonts.html"
+  "homepage": "https://pblkit.com/fonts.html"
 }

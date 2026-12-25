@@ -1,6 +1,7 @@
 ---
 title: Memory and performance
-nav_order: 6
+parent: pebble-fctx
+nav_order: 5
 ---
 
 # Memory and performance

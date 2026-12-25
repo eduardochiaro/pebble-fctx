@@ -5,14 +5,14 @@
   "contributors": [
     "Eduardo Chiaro"
   ],
-  "version": "2.0.0",
+  "version": "2.0.1",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/eduardochiaro/pebble-fctx.git",
+    "url": "git+https://github.com/eduardochiaro/pblkit.git",
     "directory": "pebble-fctx"
   },
-  "bugs": "https://github.com/eduardochiaro/pebble-fctx/issues",
+  "bugs": "https://github.com/eduardochiaro/pblkit/issues",
   "files": [
     "dist.zip",
     "CHANGELOG.md"
@@ -36,5 +36,5 @@
       "media": []
     }
   },
-  "homepage": "https://eduardochiaro.github.io/pebble-fctx/"
+  "homepage": "https://pblkit.com/"
 }

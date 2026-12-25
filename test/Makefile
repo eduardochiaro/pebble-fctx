@@ -1,9 +1,10 @@
-# Host rendering tests for pebble-fctx.
-#   make -C test          build, render, compare with golden/hashes.txt
+# Host tests: pebble-fctx renders, pebble-frame-cache checks.
+#   make -C test          both; fctx renders are compared with golden/hashes.txt
+#   make -C test frame-cache   the frame cache alone
 #   make -C test golden   accept the current output as the new goldens
 #   make -C test bench    time fills (FCTX=path/to/fctx.c to time another copy)
 #   make -C test fixtures recompile the test fonts in fixtures/ (needs node)
-#   make -C test docs     copy the goldens the docs site shows to docs/images
+#   make -C test docs     copy the goldens the docs site shows to docs/pebble-fctx/images
 # On a mismatch, compare test/out/<name>.png with test/golden/<name>.png.
 
 CC ?= cc
@@ -17,10 +18,18 @@ FLAGS_color = -DPBL_COLOR
 FLAGS_color8x8 = -DPBL_COLOR # render.c turns 8x8 on for this variant
 FLAGS_bw = -DPBL_BW
 
-check: $(OUT)/hashes.txt
+check: $(OUT)/hashes.txt frame-cache
 	@diff -u golden/hashes.txt $(OUT)/hashes.txt \
 		|| { echo "images differ: compare test/$(OUT)/<name>.png with test/golden/<name>.png"; exit 1; }
 	@echo "ok: $$(wc -l < $(OUT)/hashes.txt | tr -d ' ') images match"
+
+CACHE = ../pebble-frame-cache
+frame-cache: $(OUT)/frame_cache_color $(OUT)/frame_cache_bw
+	@for t in $^; do ./$$t || exit 1; done
+
+$(OUT)/frame_cache_%: frame_cache.c $(CACHE)/src/c/frame_cache.c $(CACHE)/include/frame_cache.h stub/pebble.c stub/pebble.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(FLAGS_$*) -Istub -I$(CACHE)/include $(filter %.c,$^) -o $@ -lm
 
 golden: $(OUT)/hashes.txt
 	rm -f golden/*.png
@@ -51,13 +60,13 @@ fixtures:
 	$(COMPILER) fixtures/kern.svg -o fixtures
 	$(COMPILER) fixtures/heart.svg -o fixtures
 
-# The recipe images (also the home page strip), from the accepted goldens.
+# The recipe images (also the strips on the home pages), from the accepted goldens.
 docs:
-	rm -rf ../docs/images
-	mkdir -p ../docs/images
-	cp golden/color-rect-recipe-*.png golden/color-round-recipe-*.png golden/bw-rect-recipe-*.png ../docs/images/
+	rm -rf ../docs/pebble-fctx/images
+	mkdir -p ../docs/pebble-fctx/images
+	cp golden/color-rect-recipe-*.png golden/color-round-recipe-*.png golden/bw-rect-recipe-*.png ../docs/pebble-fctx/images/
 
 clean:
 	rm -rf $(OUT)
 
-.PHONY: check golden bench fixtures docs clean
+.PHONY: check frame-cache golden bench fixtures docs clean
