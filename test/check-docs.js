@@ -3,7 +3,10 @@
 // - every function declared in <library>/include/*.h has a heading in its API
 //   pages, docs/<library>/api*;
 // - every recipe in the docs is the code in the library's test file;
-// - every relative link and image in docs/ points at a file that exists.
+// - every relative link and image in docs/ points at a file that exists;
+// - docs/llms.txt, the condensed reference for AI assistants, has every
+//   function as the headers declare it, the packages' versions, and only code
+//   that is also in the docs pages.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -67,6 +70,38 @@ for (const file of markdownFiles(docs)) {
         if (!fs.existsSync(target)) {
             errors.push(`${path.relative(root, file)}: broken link ${t}`);
         }
+    }
+}
+
+// llms.txt.
+const llms = read('docs/llms.txt');
+const squash = (s) => s.replace(/\s+/g, ' ').replace(/ ?\( ?/g, '(');
+const llmsSquashed = squash(llms);
+for (const { name } of libraries) {
+    for (const h of fs.readdirSync(path.join(root, name, 'include')).filter((f) => f.endsWith('.h'))) {
+        const code = read(`${name}/include/${h}`).replace(/\/\/.*/g, '');
+        for (const m of code.matchAll(/^(?:static inline )?(?!typedef|static)([a-zA-Z][\w* ]*\([^;{]*\))\s*[;{]/gm)) {
+            if (!llmsSquashed.includes('`' + squash(m[1]) + '`')) {
+                errors.push(`docs/llms.txt: missing or different from ${h}: ${squash(m[1])}`);
+            }
+        }
+    }
+}
+for (const name of ['pebble-fctx', 'pebble-frame-cache', 'pebble-fctx-compiler']) {
+    const pkg = JSON.parse(read(`${name}/package.json`));
+    if (!llms.includes(`\`${pkg.name}\` ${pkg.version}`)) {
+        errors.push(`docs/llms.txt: update it for ${name} ${pkg.version}, then the version in its second paragraph`);
+    }
+}
+const allPages = markdownFiles(docs).map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+for (const [block] of llms.matchAll(/^```c\n[\s\S]*?\n```$/gm)) {
+    if (!allPages.includes(block)) {
+        errors.push(`docs/llms.txt: code that is not in the docs pages (copy it over): ${block.split('\n')[1]}`);
+    }
+}
+for (const [, file] of llms.matchAll(/pblkit\/main\/([^)\s]+)/g)) {
+    if (!fs.existsSync(path.join(root, file))) {
+        errors.push(`docs/llms.txt: broken link ${file}`);
     }
 }
 

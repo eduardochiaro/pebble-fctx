@@ -6,6 +6,8 @@ Drawing a whole dial is slow, but between two ticks only the hands change.  Draw
 
 **Documentation: [pblkit.com/pebble-frame-cache](https://pblkit.com/pebble-frame-cache/)**
 
+Using an AI assistant?  Give it [pblkit.com/llms.txt](https://pblkit.com/llms.txt): all the documentation, condensed into one file.
+
 ## Install
 
     pebble package install @pblkit/pebble-frame-cache

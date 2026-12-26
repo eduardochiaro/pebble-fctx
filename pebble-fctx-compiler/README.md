@@ -4,6 +4,8 @@ Maintained fork of [jrmobley/pebble-fctx-compiler](https://github.com/jrmobley/p
 
 Compiles fonts (TTF, OTF, WOFF, SVG fonts) and SVG paths into the binary resources drawn by the [pebble-fctx](https://www.npmjs.com/package/@pblkit/pebble-fctx) library.
 
+Using an AI assistant?  Give it [pblkit.com/llms.txt](https://pblkit.com/llms.txt): all the documentation, condensed into one file.
+
 ### Installation and invocation
 
 This is a Node.js package.  To use it you must have node (with npm) installed on your computer.

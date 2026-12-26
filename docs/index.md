@@ -43,6 +43,12 @@ what moves. Draw the dial once, then just the hands on each tick.
 [A cached dial](pebble-frame-cache/index.md#a-cached-dial) ·
 [API reference](pebble-frame-cache/api.md)
 
+## Using an AI assistant?
+
+Give it this link: [pblkit.com/llms.txt](llms.txt). It is the documentation of
+every package condensed into one plain text file: the rules, every function and
+working examples.
+
 ## Source
 
 Everything is in one repository, [eduardochiaro/pblkit](https://github.com/eduardochiaro/pblkit),

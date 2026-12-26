@@ -8,6 +8,8 @@ fctx fills shapes with sub-pixel precision, anti-aliased on color watches and di
 
 Maintained fork of [jrmobley/pebble-fctx](https://github.com/jrmobley/pebble-fctx), published as `@pblkit/pebble-fctx`.
 
+Using an AI assistant?  Give it [pblkit.com/llms.txt](https://pblkit.com/llms.txt): all the documentation, condensed into one file.
+
 ## Install
 
     pebble package install @pblkit/pebble-fctx

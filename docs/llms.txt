@@ -1,0 +1,384 @@
+# pblkit
+
+> C libraries for Pebble smartwatch watchfaces and apps: `pebble-fctx` (anti-aliased vector drawing, scalable fonts, SVG paths) and `pebble-frame-cache` (keeps a copy of the drawn screen, to redraw only what moves). This file is the whole reference, condensed for AI assistants. Full documentation: https://pblkit.com
+
+Covers `@pblkit/pebble-fctx` 2.1.0, `@pblkit/pebble-frame-cache` 1.0.0 and `@pblkit/pebble-fctx-compiler` 2.0.2. For Pebble's C SDK, on every platform: aplite, basalt, chalk, diorite, emery, flint, gabbro. MIT licensed.
+
+Use only the functions listed here. The original `pebble-fctx` 1.x (jrmobley) differs: other include paths, an older font format, fewer functions.
+
+## Rules that are easy to get wrong
+
+1. Coordinates, widths and radii are `fixed_t`, in 1/16 pixel. Whole pixels need `INT_TO_FIXED(10)` or `FPointI(x, y)`; `FPoint(x, y)` takes values that are fixed point already. Exceptions, in whole pixels: text heights (`cap_height`, `pixels` of the two text size functions) and the `GRect` of `fctx_init_context_rect`.
+2. Angles are Pebble trig angles: `TRIG_MAX_ANGLE` is a full turn, 0 is 12 o'clock, clockwise. Not degrees.
+3. Nothing is painted until `fctx_end_fill`. Order: init context, set color, begin fill, draw, end fill, deinit context. One fill is one color, the one set when it ends.
+4. The fill rule is even-odd: shapes that overlap within one fill leave a hole. Give overlapping shapes (clock hands) a fill each. Shapes that don't touch should share one: it is faster.
+5. The text size functions set the scale, flipped vertically. Before drawing shapes after text, call `fctx_set_scale(&f, FPointOne, FPointOne)`. Offset, rotation, pivot and letter spacing also stay set until changed.
+6. `fctx_init_context` returns `false` when there is no memory: return without drawing. Call `fctx_deinit_context` at the end of the same update procedure.
+7. `fctx_init_context` uses screen coordinates, not the layer's. In a layer that doesn't fill the screen, use `fctx_init_context_layer`.
+8. Text needs a font compiled with `fctx-compiler` 2: a system font (`fonts_get_system_font`), a `.ttf` resource or a 1.x `.ffont` doesn't work. The loaders return `NULL` for a 1.x font, and text with a `NULL` font draws nothing.
+9. Characters that were not compiled into the font are skipped without an error. Compile every character the app draws, the space and the letters of dates included.
+10. `fctx_enable_aa`, `fctx_enable_aa_8x8` and `fctx_is_aa_enabled` exist only on color watches: wrap them in `#ifdef PBL_COLOR`.
+11. Only call the drawing functions from a layer's update procedure. To redraw, call `layer_mark_dirty`. Pebble then redraws the whole window, not just that layer.
+12. Load fonts and paths once, at startup or in the window's load handler, never in the update procedure.
+
+## Install
+
+```bash
+pebble package install @pblkit/pebble-fctx
+npm install @pblkit/pebble-fctx-compiler --save-dev   # only for text and SVG paths; Node.js 18.3+
+pebble package install @pblkit/pebble-frame-cache     # separate, optional
+```
+
+The includes: `<@pblkit/pebble-fctx/fctx.h>` (drawing), `<@pblkit/pebble-fctx/ffont.h>` (fonts), `<@pblkit/pebble-fctx/fpath.h>` (compiled SVG paths), `<@pblkit/pebble-frame-cache/frame_cache.h>`.
+
+## Fonts and SVG paths
+
+```bash
+./node_modules/.bin/fctx-compiler Nunito-Bold.ttf -c "0123456789:"   # writes resources/Nunito-Bold.ffont
+./node_modules/.bin/fctx-compiler icons.svg                          # each <path id="heart"> becomes resources/heart.fpath
+./node_modules/.bin/fctx-compiler old.ffont -o upgraded              # a 1.x font to the new format
+```
+
+- Input: TTF, OTF, WOFF, or SVG. `-c <chars>` and `-r <regex>` select glyphs, both repeatable; with neither, all of them. `-n <name>` names the output, `-o <dir>` its folder (default `./resources` if it exists, else the current one). `--no-kerning`, `--no-merge`, `-v`.
+- No characters above U+FFFF, so no emoji.
+- SVG: only fills, so convert strokes to outlines first. Keep coordinates within about 2000 units.
+
+Declare the output as `raw` resources, under `pebble.resources.media` in `package.json`:
+
+```json
+"resources": {
+  "media": [
+    { "type": "raw", "name": "FONT_TIME", "file": "Nunito-Bold.ffont" },
+    { "type": "raw", "name": "ICON_HEART", "file": "heart.fpath" }
+  ]
+}
+```
+
+Load them with `RESOURCE_ID_FONT_TIME` and `RESOURCE_ID_ICON_HEART`.
+
+## A complete watchface
+
+```c
+#include <pebble.h>
+#include <@pblkit/pebble-fctx/fctx.h>
+#include <@pblkit/pebble-fctx/ffont.h>
+
+static Window* s_window;
+static Layer* s_layer;
+static FFont* s_font;
+
+static void update(Layer* layer, GContext* ctx) {
+    GRect bounds = layer_get_bounds(layer);
+    FPoint center = g2fpoint(grect_center_point(&bounds));
+    time_t now = time(NULL);
+    struct tm* t = localtime(&now);
+    char text[8];
+    strftime(text, sizeof(text), clock_is_24h_style() ? "%H:%M" : "%I:%M", t);
+
+    FContext f;
+    if (!fctx_init_context(&f, ctx)) {
+        return; // not enough memory for the drawing buffer
+    }
+
+    // The minutes ring.
+    fctx_set_fill_color(&f, PBL_IF_COLOR_ELSE(GColorOrange, GColorWhite));
+    fctx_begin_fill(&f);
+    fctx_draw_arc(&f, center, INT_TO_FIXED(58), INT_TO_FIXED(64),
+                  0, t->tm_min * TRIG_MAX_ANGLE / 60);
+    fctx_end_fill(&f);
+
+    // The time, 30 px tall, centered on the screen.
+    fctx_set_fill_color(&f, GColorWhite);
+    fctx_begin_fill(&f);
+    fctx_set_text_cap_height(&f, s_font, 30);
+    fctx_set_offset(&f, center);
+    fctx_draw_string(&f, text, s_font, GTextAlignmentCenter, FTextAnchorCapMiddle);
+    fctx_end_fill(&f);
+
+    fctx_deinit_context(&f);
+}
+
+static void tick(struct tm* t, TimeUnits changed) {
+    layer_mark_dirty(s_layer);
+}
+
+static void window_load(Window* window) {
+    Layer* root = window_get_root_layer(window);
+    s_layer = layer_create(layer_get_bounds(root));
+    layer_set_update_proc(s_layer, update);
+    layer_add_child(root, s_layer);
+}
+
+int main(void) {
+    // Streamed: only the glyph tables stay in RAM; outlines are read as drawn.
+    s_font = ffont_create_from_resource_streamed(RESOURCE_ID_FONT_TIME);
+    s_window = window_create();
+    window_set_background_color(s_window, GColorBlack);
+    window_set_window_handlers(s_window, (WindowHandlers){ .load = window_load });
+    window_stack_push(s_window, true);
+    tick_timer_service_subscribe(MINUTE_UNIT, tick);
+    app_event_loop();
+    tick_timer_service_unsubscribe();
+    window_destroy(s_window);
+    layer_destroy(s_layer);
+    ffont_destroy(s_font);
+}
+```
+
+## fctx.h
+
+Types: `fixed_t` (int32_t, 1/16 px), `FPoint { x, y }`, `FSize { w, h }`, `FRect { origin, size }`, all `fixed_t`; `FContext`, declared on the stack. Macros: `INT_TO_FIXED(a)`, `FIXED_TO_INT(a)` (truncates), `FIXED_MULTIPLY(a, b)`, `FIX1` (one pixel), `FPoint(x, y)`, `FPointI(x, y)`, `FPointZero`, `FPointOne`, `FCTX_VERSION` (`0xMMmmpp`).
+
+Points:
+
+- `FPoint g2fpoint(GPoint gpoint)`, `GPoint f2gpoint(FPoint fpoint)`: convert pixels to fixed point and back.
+- `FPoint fpoint_add(FPoint a, FPoint b)`, `GPoint gpoint_add(GPoint a, GPoint b)`, `bool fpoint_equal(const FPoint* const a, const FPoint* const b)`
+- `FPoint fpoint_polar(FPoint center, int32_t angle, fixed_t r)`: the point `r` from `center` at an angle.
+- `uint32_t fpoint_round_corners(FPoint* out, const FPoint* points, uint32_t num_points, bool closed, fixed_t radius)`: rounds the corners of a line of points, for `fctx_draw_string_path` or `fctx_draw_path`. `out` is another array, with room for `num_points * FPOINTS_PER_CORNER` (7). Returns how many it wrote.
+
+Context:
+
+- `bool fctx_init_context(FContext* fctx, GContext* gctx)`: allocates a buffer for the whole screen and resets the state (white, no transform).
+- `bool fctx_init_context_rect(FContext* fctx, GContext* gctx, GRect rect)`: a buffer for `rect` only, in screen coordinates. Drawing is clipped to it; (0, 0) is still the screen's corner.
+- `bool fctx_init_context_layer(FContext* fctx, GContext* gctx, const Layer* layer)`: a buffer for the layer's frame; (0, 0) is the layer's origin.
+- `void fctx_deinit_context(FContext* fctx)`: frees the buffer.
+- `void fctx_keep_buffer(bool keep)`: call it once at startup with `true` to reuse the buffer between frames, against heap fragmentation. `false` frees it.
+- `void fctx_enable_aa(bool enable)`, `bool fctx_is_aa_enabled(void)`: anti-aliasing for the contexts initialized afterwards. Color only, on by default.
+- `void fctx_enable_aa_8x8(bool enable)`: 8x8 samples instead of 4x4, for twice the buffer and 15 to 45% more time. Color only, off by default.
+
+Fills:
+
+- `void fctx_begin_fill(FContext* fctx)`, `void fctx_end_fill(FContext* fctx)`
+- `void fctx_set_fill_color(FContext* fctx, GColor c)`: on black and white watches light gray is 75% white, dark gray 25%, other colors 50%, all dithered.
+- `void fctx_set_color_bias(FContext* fctx, int16_t bias)`: -8 (invisible) to 8 (thicker edges). Color only.
+
+Transform, applied to points in this order: minus pivot, scale, rotate, plus offset:
+
+- `void fctx_set_pivot(FContext* fctx, FPoint pivot)`: the point of the shape that lands on the offset, and that it turns about.
+- `void fctx_set_scale(FContext* fctx, FPoint scale_from, FPoint scale_to)`: multiplies by `scale_to / scale_from`; only the ratio matters.
+- `void fctx_set_rotation(FContext* fctx, uint32_t rotation)`: clockwise.
+- `void fctx_set_offset(FContext* fctx, FPoint offset)`: where the pivot lands on the screen.
+- `void fctx_transform_points(FContext* fctx, uint16_t pcount, FPoint* ppoints, FPoint* tpoints, FPoint advance)`: applies the transform to points, for your own shapes.
+
+Shapes (transformed). `FCap` is `FCapButt`, `FCapRound` or `FCapSquare`:
+
+- `void fctx_draw_line(FContext* fctx, FPoint a, FPoint b, fixed_t width, FCap cap)`
+- `void fctx_draw_arc(FContext* fctx, FPoint center, fixed_t r_inner, fixed_t r_outer, int32_t angle_start, int32_t angle_end)`: part of a ring, clockwise. `r_inner` 0 is a pie slice; 0 to `TRIG_MAX_ANGLE` is a whole ring, or a circle with `r_inner` 0.
+- `void fctx_draw_arc_line(FContext* fctx, FPoint center, fixed_t r, fixed_t width, int32_t angle_start, int32_t angle_end, FCap cap)`: a line bent along a circle, its middle at `r`. For progress rings with round ends.
+- `void fctx_draw_round_rect(FContext* fctx, FRect rect, fixed_t radius)`: radius 0 is a plain rectangle.
+
+Paths (transformed):
+
+- `void fctx_draw_path(FContext* fctx, FPoint* points, uint32_t num_points)`: a closed polygon.
+- `void fctx_draw_path_with_buffer(FContext* fctx, FPoint* points, FPoint* buffer, uint32_t num_points)`: the same, without allocating.
+- `void fctx_move_to(FContext* fctx, FPoint p)`, `void fctx_line_to(FContext* fctx, FPoint p)`, `void fctx_curve_to(FContext* fctx, FPoint cp0, FPoint cp1, FPoint p)`, `void fctx_close_path(FContext* fctx)`: an outline step by step, with cubic Béziers. Close every contour.
+- `void fctx_draw_commands(FContext* fctx, FPoint advance, void* path_data, uint16_t length)`: a compiled SVG path: `fctx_draw_commands(&f, FPointZero, path->data, path->size)`.
+
+Not transformed: `void fctx_plot_edge(FContext* fctx, const FPoint* a, const FPoint* b)`, `void fctx_plot_circle(FContext* fctx, const FPoint* c, fixed_t r)`.
+
+Text, UTF-8 and kerned. The alignment is a `GTextAlignment`. The anchor is what lands on the offset: `FTextAnchorBaseline`, `FTextAnchorCapMiddle` (use it to center digits and capitals), `FTextAnchorMiddle`, `FTextAnchorTop`, `FTextAnchorCapTop` or `FTextAnchorBottom`:
+
+- `void fctx_set_text_cap_height(FContext* fctx, FFont* font, int16_t pixels)`, `void fctx_set_text_em_height(FContext* fctx, FFont* font, int16_t pixels)`: the text size, by the height of capitals or by the em. Set it before drawing or measuring.
+- `void fctx_set_text_letter_spacing(FContext* fctx, fixed_t pixels)`
+- `fixed_t fctx_string_width(FContext* fctx, const char* text, FFont* font)`: at the current size.
+- `void fctx_draw_string(FContext* fctx, const char* text, FFont* font, GTextAlignment alignment, FTextAnchor anchor)`: at the offset. `\n` starts a new line. No word wrap.
+- `void fctx_draw_string_arc(FContext* fctx, const char* text, FFont* font, fixed_t r, FTextFace face, GTextAlignment alignment, FTextAnchor anchor)`: along a circle. The offset is its center, the rotation the place on it. `FTextFaceOut`: tops away from the center; `FTextFaceIn`: toward it; `FTextFaceUp`: whichever reads upright there.
+- `void fctx_draw_string_path(FContext* fctx, const char* text, FFont* font, const FPoint* points, uint32_t num_points, bool closed, GTextAlignment alignment, FTextAnchor anchor)`: one line along straight segments. The points are fixed point pixels from the offset, not scaled or rotated. Tops are on the left of the way they go: outside a shape drawn clockwise. Letters that don't fit are left out. Round sharp corners first with `fpoint_round_corners`.
+
+## ffont.h
+
+- `FFont* ffont_create_from_resource_streamed(uint32_t resource_id)`: keeps only tables in RAM and reads outlines as they are drawn. The best default.
+- `FFont* ffont_create_from_resource(uint32_t resource_id)`: the whole font in RAM.
+- `FFont* ffont_load_from_resource_into_buffer(uint32_t resource_id, void* buffer)`: into your buffer; don't destroy it.
+- `void ffont_destroy(FFont* font)`
+- `fixed_t ffont_string_width(FFont* font, const char* text, int16_t cap_height)`: measures without a context.
+- `int16_t ffont_fit_cap_height(FFont* font, const char* text, int16_t cap_height, fixed_t max_width)`: the largest cap height, at most `cap_height`, at which the text fits.
+- Rarely needed: `FGlyph* ffont_glyph_info(FFont* font, uint16_t unicode)`, `void* ffont_glyph_outline(FFont* font, FGlyph* glyph)`, `fixed_t ffont_kerning(FFont* font, FGlyph* left, FGlyph* right)`, `void ffont_debug_log(FFont* font, uint8_t log_level)`.
+
+## fpath.h
+
+`FPath` has `size` and `data`, for `fctx_draw_commands`.
+
+- `FPath* fpath_create_from_resource(uint32_t resource_id)`: `NULL` without memory.
+- `FPath* fpath_load_from_resource_into_buffer(uint32_t resource_id, void* buffer)`: the buffer holds the resource's size plus 2 bytes; don't destroy it.
+- `void fpath_destroy(FPath* fpath)`
+
+## frame_cache.h
+
+For a dial that is slow to draw, under hands that move. Independent of fctx. Copies the whole screen, never one layer.
+
+- `FrameCache* frame_cache_create(GContext* ctx, size_t keep_free)`: copies the screen as drawn so far: call it after the dial and before the hands. `NULL` if the copy would leave less than `keep_free` bytes of heap; the app must still work then, by drawing everything.
+- `bool frame_cache_draw(const FrameCache* cache, GContext* ctx)`: puts the copy back over the whole screen. `false` if there is none.
+- `void frame_cache_destroy(FrameCache* cache)`: `NULL` is fine. Set your pointer to `NULL` afterwards.
+
+Destroy the copy when the dial changes. Make and use it only while the window is at rest, as `at_rest` checks below: while an animated `window_stack_push` or pop slides the window, a copy would hold the shifted screen. It suits flat colors; photos and dithered pictures don't compress.
+
+```c
+// The heap left for what is drawn over the copy. Here an fctx context: half a
+// byte a pixel (a bit on black and white), and some to spare.
+#define KEEP_FREE (PBL_DISPLAY_WIDTH * PBL_DISPLAY_HEIGHT / PBL_IF_COLOR_ELSE(2, 8) + 4000)
+
+static FrameCache* s_cache;
+
+// False while the window slides in or out: a copy taken then is off for good,
+// and one put back then covers the whole screen at once.
+static bool at_rest(const Layer* layer) {
+    GPoint origin = layer_get_frame(window_get_root_layer(layer_get_window(layer))).origin;
+    return origin.x == 0 && origin.y == 0;
+}
+
+// The layer's update procedure.
+static void update(Layer* layer, GContext* ctx) {
+    GRect bounds = layer_get_bounds(layer);
+    if (!at_rest(layer) || !frame_cache_draw(s_cache, ctx)) {
+        // Sliding, no copy yet, or no room for one: draw it all, then try to
+        // keep it.
+        draw_dial(ctx, bounds);
+        if (at_rest(layer)) {
+            frame_cache_destroy(s_cache);
+            s_cache = frame_cache_create(ctx, KEEP_FREE);
+        }
+    }
+    draw_hands(ctx, bounds);
+}
+
+// Call it when the dial itself changes: a new day, the battery, a setting.
+static void dial_changed(Layer* layer) {
+    frame_cache_destroy(s_cache);
+    s_cache = NULL;
+    layer_mark_dirty(layer);
+}
+
+// Call it when the window unloads.
+static void unload(void) {
+    frame_cache_destroy(s_cache);
+    s_cache = NULL;
+}
+```
+
+## Memory
+
+- The context's buffer for the whole screen, anti-aliased: 12 KB on basalt, 17 KB on chalk, 23 KB on emery, 34 KB on gabbro. On aplite, diorite and flint, which have no anti-aliasing, 3.4 KB. If it doesn't fit, the context falls back to 1 bit without anti-aliasing (`f.aa` is `false`).
+- Aplite often has under 10 KB of heap left: use `fctx_init_context_rect` and streamed fonts.
+- The stack is 2 KB on aplite, basalt, chalk, diorite and flint, and fctx takes up to about 530 bytes: no large local arrays.
+- For a small part that changes every second over a dial that is slow to draw, put the dial back with the frame cache and draw the part in an `fctx_init_context_rect`.
+
+## Examples
+
+Compiled and rendered by the library's own tests. Call them from an update procedure, with the layer's bounds.
+
+Analog clock:
+
+```c
+// Hour ticks and two hands. Every shape is drawn pointing at 12 o'clock
+// around (0, 0); the offset moves it to the center and the rotation turns it.
+static void draw_clock(GContext* ctx, GRect bounds, int hour, int minute) {
+    FContext f;
+    if (!fctx_init_context(&f, ctx)) {
+        return;
+    }
+    GPoint c = grect_center_point(&bounds);
+    int radius = (bounds.size.w < bounds.size.h ? bounds.size.w : bounds.size.h) / 2 - 4;
+    fctx_set_offset(&f, g2fpoint(c));
+
+    // Ticks: longer and thicker every 3 hours.
+    fctx_set_fill_color(&f, GColorLightGray);
+    fctx_begin_fill(&f);
+    for (int i = 0; i < 12; i++) {
+        int len = (i % 3) ? 6 : 12;
+        fctx_set_rotation(&f, i * TRIG_MAX_ANGLE / 12);
+        fctx_draw_line(&f, FPointI(0, -radius), FPointI(0, len - radius), INT_TO_FIXED((i % 3) ? 2 : 4), FCapButt);
+    }
+    fctx_end_fill(&f);
+
+    // The hands cross: each gets its own fill, or the even-odd rule would cut
+    // a hole where they overlap.
+    fctx_set_fill_color(&f, GColorWhite);
+    fctx_begin_fill(&f);
+    fctx_set_rotation(&f, ((hour % 12) * 60 + minute) * TRIG_MAX_ANGLE / (12 * 60));
+    fctx_draw_line(&f, FPointI(0, 8), FPointI(0, -radius / 2), INT_TO_FIXED(6), FCapRound);
+    fctx_end_fill(&f);
+
+    fctx_set_fill_color(&f, PBL_IF_COLOR_ELSE(GColorRed, GColorWhite));
+    fctx_begin_fill(&f);
+    fctx_set_rotation(&f, minute * TRIG_MAX_ANGLE / 60);
+    fctx_draw_line(&f, FPointI(0, 12), FPointI(0, 8 - radius), INT_TO_FIXED(4), FCapRound);
+    fctx_end_fill(&f);
+
+    fctx_set_fill_color(&f, GColorWhite);
+    fctx_begin_fill(&f);
+    fctx_draw_arc(&f, FPointZero, 0, INT_TO_FIXED(5), 0, TRIG_MAX_ANGLE);
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+}
+```
+
+Digital clock, sized to fit:
+
+```c
+// The time, large and centered, with the date under it.
+static void draw_time(GContext* ctx, GRect bounds, FFont* font, const char* time, const char* date) {
+    FContext f;
+    if (!fctx_init_context(&f, ctx)) {
+        return;
+    }
+    GPoint c = grect_center_point(&bounds);
+    fctx_set_fill_color(&f, GColorWhite);
+    fctx_begin_fill(&f);
+
+    // The width of the time sets its size: as large as fits, at most 40 px.
+    int cap = ffont_fit_cap_height(font, time, 40, INT_TO_FIXED(bounds.size.w - 16));
+    fctx_set_text_cap_height(&f, font, cap);
+    fctx_set_offset(&f, FPointI(c.x, c.y));
+    fctx_draw_string(&f, time, font, GTextAlignmentCenter, FTextAnchorCapMiddle);
+
+    // Small caps text reads better spaced out.
+    fctx_set_text_cap_height(&f, font, 10);
+    fctx_set_text_letter_spacing(&f, INT_TO_FIXED(2));
+    fctx_set_offset(&f, FPointI(c.x, c.y + cap / 2 + 12));
+    fctx_draw_string(&f, date, font, GTextAlignmentCenter, FTextAnchorCapTop);
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+}
+```
+
+Icons from an SVG path:
+
+```c
+// A path compiled from SVG, drawn at any size and angle. The path was drawn
+// 100 x 90 units in the SVG, so its center is (50, 45).
+static void draw_icon(FContext* f, FPath* icon, GPoint center, int size, int32_t angle) {
+    fctx_set_pivot(f, FPointI(50, 45));
+    fctx_set_scale(f, FPoint(100, 100), FPoint(size, size));
+    fctx_set_rotation(f, angle);
+    fctx_set_offset(f, g2fpoint(center));
+    fctx_draw_commands(f, FPointZero, icon->data, icon->size);
+}
+
+static void draw_icons(GContext* ctx, GRect bounds, FPath* icon) {
+    FContext f;
+    if (!fctx_init_context(&f, ctx)) {
+        return;
+    }
+    GPoint c = grect_center_point(&bounds);
+    fctx_set_fill_color(&f, PBL_IF_COLOR_ELSE(GColorCyan, GColorWhite));
+    fctx_begin_fill(&f);
+    draw_icon(&f, icon, GPoint(c.x, c.y - 30), 80, 0);
+    draw_icon(&f, icon, GPoint(c.x - 34, c.y + 44), 40, -TRIG_MAX_ANGLE / 8);
+    draw_icon(&f, icon, GPoint(c.x + 34, c.y + 44), 24, TRIG_MAX_ANGLE / 4);
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+}
+```
+
+## More
+
+Markdown sources, for detail beyond this file:
+
+- [Recipes](https://raw.githubusercontent.com/eduardochiaro/pblkit/main/docs/pebble-fctx/recipes.md): also progress ring, curved text, text along a path, partial redraw
+- [Concepts](https://raw.githubusercontent.com/eduardochiaro/pblkit/main/docs/pebble-fctx/concepts.md): fixed point, fills, transforms, anti-aliasing
+- [fctx.h](https://raw.githubusercontent.com/eduardochiaro/pblkit/main/docs/pebble-fctx/api/fctx.md), [ffont.h](https://raw.githubusercontent.com/eduardochiaro/pblkit/main/docs/pebble-fctx/api/ffont.md), [fpath.h](https://raw.githubusercontent.com/eduardochiaro/pblkit/main/docs/pebble-fctx/api/fpath.md): every function in full
+- [Fonts and the compiler](https://raw.githubusercontent.com/eduardochiaro/pblkit/main/docs/pebble-fctx/fonts.md)
+- [Memory and performance](https://raw.githubusercontent.com/eduardochiaro/pblkit/main/docs/pebble-fctx/memory.md)
+- [Migrating from 1.x](https://raw.githubusercontent.com/eduardochiaro/pblkit/main/docs/pebble-fctx/migrating.md)
+- [pebble-frame-cache](https://raw.githubusercontent.com/eduardochiaro/pblkit/main/docs/pebble-frame-cache/index.md)
