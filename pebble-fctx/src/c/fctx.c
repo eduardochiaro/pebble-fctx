@@ -1512,3 +1512,155 @@ void fctx_draw_string_arc(FContext* fctx, const char* text, FFont* font, fixed_t
     fctx->transform_offset = offset;
     fctx->transform_rotation = rotation;
 }
+
+// --------------------------------------------------------------------------
+// Rounded corners
+// --------------------------------------------------------------------------
+
+// The length of (x, y), in 1/256 pixel.
+static int32_t length256(int64_t x, int64_t y) {
+    return isqrt64((x * x + y * y) << 8);
+}
+
+// The direction from a to b as a vector DIR_ONE long, and the distance.
+#define DIR_ONE 4096
+static FPoint direction(FPoint a, FPoint b, int32_t* length) {
+    int32_t dx = b.x - a.x, dy = b.y - a.y;
+    *length = length256(dx, dy);
+    if (*length == 0) {
+        return FPointZero;
+    }
+    return FPoint(div64((int64_t)dx * 16 * DIR_ONE, *length), div64((int64_t)dy * 16 * DIR_ONE, *length));
+}
+
+uint32_t fpoint_round_corners(FPoint* out, const FPoint* points, uint32_t num_points, bool closed, fixed_t radius) {
+    const int32_t last = FPOINTS_PER_CORNER - 1;
+    FPoint* start = out;
+    for (uint32_t k = 0; k < num_points; ++k) {
+        FPoint p = points[k];
+        int32_t len_u, len_v;
+        FPoint u = direction(p, points[(k + num_points - 1) % num_points], &len_u);
+        FPoint v = direction(p, points[(k + 1) % num_points], &len_v);
+        // The cosine and sine of half the angle the line turns by.
+        int32_t w = isqrt64((int64_t)(u.x - v.x) * (u.x - v.x) + (int64_t)(u.y - v.y) * (u.y - v.y)) / 2;
+        int32_t h = isqrt64((int64_t)(u.x + v.x) * (u.x + v.x) + (int64_t)(u.y + v.y) * (u.y + v.y)) / 2;
+        // How far from the corner the arc starts: radius * tan, up to half a side.
+        int32_t cut = (len_u < len_v ? len_u : len_v) / 32;
+        if ((int64_t)radius * h < (int64_t)cut * w) {
+            cut = div64((int64_t)radius * h, w);
+        }
+        if (cut <= 0 || (!closed && (k == 0 || k == num_points - 1))) {
+            *out++ = p;
+            continue;
+        }
+        // The arc as a rational quadratic curve: exactly a circle, no angles.
+        for (int32_t i = 0; i <= last; ++i) {
+            int32_t a = (last - i) * (last - i), c = i * i;
+            int32_t sum = (a + c) * DIR_ONE + 2 * i * (last - i) * w;
+            *out++ = FPoint(p.x + div64((int64_t)cut * (a * u.x + c * v.x), sum),
+                            p.y + div64((int64_t)cut * (a * u.y + c * v.y), sum));
+        }
+    }
+    return out - start;
+}
+
+// --------------------------------------------------------------------------
+// Text along a path of straight segments
+// --------------------------------------------------------------------------
+
+// Where we are on the path. Distances are in 1/256 pixel: rounding to fixed
+// point at every segment would add up along a spiral.
+typedef struct {
+    const FPoint* points;
+    uint32_t count;
+    uint32_t segments; // count when closed, else count - 1
+    uint32_t k;        // the current segment
+    int32_t start;     // the distance at its first point
+    int32_t length;    // and its length
+} PathWalk;
+
+static int32_t segment_length(const PathWalk* w, uint32_t k) {
+    const FPoint* a = w->points + k;
+    const FPoint* b = w->points + (k + 1) % w->count;
+    return length256(b->x - a->x, b->y - a->y);
+}
+
+// The point at a distance along the path. Text only moves on by a letter at a
+// time, so the walk goes on from where the last call left it.
+static FPoint walk_to(PathWalk* w, int32_t distance) {
+    while (distance < w->start && w->k > 0) {
+        w->length = segment_length(w, --w->k);
+        w->start -= w->length;
+    }
+    while (distance > w->start + w->length && w->k + 1 < w->segments) {
+        w->start += w->length;
+        w->length = segment_length(w, ++w->k);
+    }
+    FPoint a = w->points[w->k], b = w->points[(w->k + 1) % w->count];
+    if (w->length == 0) {
+        return a;
+    }
+    int32_t t = distance - w->start;
+    return FPoint(a.x + div64((int64_t)(b.x - a.x) * t, w->length),
+                  a.y + div64((int64_t)(b.y - a.y) * t, w->length));
+}
+
+void fctx_draw_string_path(FContext* fctx, const char* text, FFont* font, const FPoint* points, uint32_t num_points,
+                           bool closed, GTextAlignment alignment, FTextAnchor anchor) {
+    if (!font || !text || !points || num_points < 2) {
+        return;
+    }
+    PathWalk walk = { .points = points, .count = num_points, .segments = closed ? num_points : num_points - 1 };
+    int32_t total = 0;
+    for (uint32_t k = 0; k < walk.segments; ++k) {
+        total += segment_length(&walk, k);
+    }
+    walk.length = segment_length(&walk, 0);
+    if (total == 0) {
+        return;
+    }
+
+    TextRun run = { font, spacing_units(fctx), first_baseline(font, anchor, 0) };
+    const char* end = text;
+    int32_t width = div64((int64_t)line_width(&run, &end) * fctx->transform_scale_to.x * 16, fctx->transform_scale_from.x);
+    // On an open path the text is at its start, middle or end. A closed one has
+    // no ends: it starts at, is centered on, or ends at the first point.
+    int32_t origin = 0;
+    if (alignment == GTextAlignmentCenter) {
+        origin = ((closed ? 0 : total) - width) / 2;
+    } else if (alignment == GTextAlignmentRight) {
+        origin = (closed ? 0 : total) - width;
+    }
+
+    FPoint offset = fctx->transform_offset;
+    fixed_t rotation = fctx->transform_rotation;
+    fixed_t x = 0;
+    FGlyph* glyph = NULL;
+    while ((glyph = next_glyph(&run, &text, glyph, &x))) {
+        int32_t left = div64((int64_t)x * fctx->transform_scale_to.x * 16, fctx->transform_scale_from.x);
+        int32_t right = div64((int64_t)(x + glyph->horiz_adv_x) * fctx->transform_scale_to.x * 16, fctx->transform_scale_from.x);
+        if (closed ? right > total : (left + origin < 0 || right + origin > total)) {
+            continue; // off an end, or over the text's own start
+        }
+        void* outline = ffont_glyph_outline(font, glyph);
+        if (!outline) {
+            continue;
+        }
+        left += origin;
+        right += origin;
+        if (closed) {
+            left = (left % total + total) % total;
+            right = (right % total + total) % total;
+        }
+        // The letter stands on the chord between its two sides, so that it
+        // turns gradually through a corner.
+        FPoint a = walk_to(&walk, left), b = walk_to(&walk, right);
+        if (a.x != b.x || a.y != b.y) {
+            fctx->transform_rotation = atan2_lookup(b.y - a.y, b.x - a.x);
+        }
+        fctx->transform_offset = FPoint(offset.x + (a.x + b.x) / 2, offset.y + (a.y + b.y) / 2);
+        fctx_draw_commands(fctx, FPoint(-glyph->horiz_adv_x / 2, run.y), outline, glyph->path_data_length);
+    }
+    fctx->transform_offset = offset;
+    fctx->transform_rotation = rotation;
+}

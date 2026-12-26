@@ -19,8 +19,8 @@ static void update(Layer* layer, GContext* ctx) {
 ```
 
 The code below is the code the library's tests run, and the pictures are
-what it draws: on a rectangular color watch, a round one, and black and
-white.
+what it draws on every Pebble screen: rectangular and round, color, and black
+and white.
 
 1. TOC
 {:toc}
@@ -35,9 +35,11 @@ On color watches, [8 x 8 anti-aliasing](concepts.md#anti-aliasing) gives
 slanted hands cleaner edges, if the heap has room for twice the buffer.
 
 <p class="screens">
-<img src="images/color-rect-recipe-analog-clock.png" alt="Analog clock at 10:08, on a rectangular color screen">
-<img src="images/color-round-recipe-analog-clock.png" alt="Analog clock at 10:08, on a round screen">
-<img src="images/bw-rect-recipe-analog-clock.png" alt="Analog clock at 10:08, on a black and white screen">
+<span><img src="images/color-rect-recipe-analog-clock.png" alt="Analog clock at 10:08, on a rectangular color screen"><br>basalt</span>
+<span><img src="images/color-round-recipe-analog-clock.png" alt="Analog clock at 10:08, on a round screen"><br>chalk</span>
+<span><img src="images/bw-rect-recipe-analog-clock.png" alt="Analog clock at 10:08, on a black and white screen"><br>aplite, diorite, flint</span>
+<span><img src="images/color-emery-recipe-analog-clock.png" alt="Analog clock at 10:08, on a larger rectangular color screen"><br>emery</span>
+<span><img src="images/color-gabbro-recipe-analog-clock.png" alt="Analog clock at 10:08, on a larger round screen"><br>gabbro</span>
 </p>
 
 <!-- recipe: analog-clock -->
@@ -91,9 +93,11 @@ A gray track with the progress drawn over it. `fctx_draw_arc_line` rounds the
 ends, and joins them when the ring is nearly full.
 
 <p class="screens">
-<img src="images/color-rect-recipe-progress-ring.png" alt="Progress ring at 70 percent, on a rectangular color screen">
-<img src="images/color-round-recipe-progress-ring.png" alt="Progress ring at 70 percent, on a round screen">
-<img src="images/bw-rect-recipe-progress-ring.png" alt="Progress ring at 70 percent, on a black and white screen">
+<span><img src="images/color-rect-recipe-progress-ring.png" alt="Progress ring at 70 percent, on a rectangular color screen"><br>basalt</span>
+<span><img src="images/color-round-recipe-progress-ring.png" alt="Progress ring at 70 percent, on a round screen"><br>chalk</span>
+<span><img src="images/bw-rect-recipe-progress-ring.png" alt="Progress ring at 70 percent, on a black and white screen"><br>aplite, diorite, flint</span>
+<span><img src="images/color-emery-recipe-progress-ring.png" alt="Progress ring at 70 percent, on a larger rectangular color screen"><br>emery</span>
+<span><img src="images/color-gabbro-recipe-progress-ring.png" alt="Progress ring at 70 percent, on a larger round screen"><br>gabbro</span>
 </p>
 
 <!-- recipe: progress-ring -->
@@ -140,9 +144,11 @@ size if the text is too wide. Text is centered on its capitals
 small and spaced out with letter spacing.
 
 <p class="screens">
-<img src="images/color-rect-recipe-digital-clock.png" alt="Digital clock showing 12:34 and FRI 18 DEC, on a rectangular color screen">
-<img src="images/color-round-recipe-digital-clock.png" alt="Digital clock showing 12:34 and FRI 18 DEC, on a round screen">
-<img src="images/bw-rect-recipe-digital-clock.png" alt="Digital clock showing 12:34 and FRI 18 DEC, on a black and white screen">
+<span><img src="images/color-rect-recipe-digital-clock.png" alt="Digital clock showing 12:34 and FRI 18 DEC, on a rectangular color screen"><br>basalt</span>
+<span><img src="images/color-round-recipe-digital-clock.png" alt="Digital clock showing 12:34 and FRI 18 DEC, on a round screen"><br>chalk</span>
+<span><img src="images/bw-rect-recipe-digital-clock.png" alt="Digital clock showing 12:34 and FRI 18 DEC, on a black and white screen"><br>aplite, diorite, flint</span>
+<span><img src="images/color-emery-recipe-digital-clock.png" alt="Digital clock showing 12:34 and FRI 18 DEC, on a larger rectangular color screen"><br>emery</span>
+<span><img src="images/color-gabbro-recipe-digital-clock.png" alt="Digital clock showing 12:34 and FRI 18 DEC, on a larger round screen"><br>gabbro</span>
 </p>
 
 <!-- recipe: digital-clock -->
@@ -181,9 +187,11 @@ of the circle from the offset and the place on it from the rotation.
 bottom.
 
 <p class="screens">
-<img src="images/color-rect-recipe-curved-text.png" alt="FRIDAY curved over the top of a dial and 18 DECEMBER under the bottom, on a rectangular color screen">
-<img src="images/color-round-recipe-curved-text.png" alt="FRIDAY curved over the top of a dial and 18 DECEMBER under the bottom, on a round screen">
-<img src="images/bw-rect-recipe-curved-text.png" alt="FRIDAY curved over the top of a dial and 18 DECEMBER under the bottom, on a black and white screen">
+<span><img src="images/color-rect-recipe-curved-text.png" alt="FRIDAY curved over the top of a dial and 18 DECEMBER under the bottom, on a rectangular color screen"><br>basalt</span>
+<span><img src="images/color-round-recipe-curved-text.png" alt="FRIDAY curved over the top of a dial and 18 DECEMBER under the bottom, on a round screen"><br>chalk</span>
+<span><img src="images/bw-rect-recipe-curved-text.png" alt="FRIDAY curved over the top of a dial and 18 DECEMBER under the bottom, on a black and white screen"><br>aplite, diorite, flint</span>
+<span><img src="images/color-emery-recipe-curved-text.png" alt="FRIDAY curved over the top of a dial and 18 DECEMBER under the bottom, on a larger rectangular color screen"><br>emery</span>
+<span><img src="images/color-gabbro-recipe-curved-text.png" alt="FRIDAY curved over the top of a dial and 18 DECEMBER under the bottom, on a larger round screen"><br>gabbro</span>
 </p>
 
 <!-- recipe: curved-text -->
@@ -222,6 +230,56 @@ static void draw_curved(GContext* ctx, GRect bounds, FFont* font, const char* da
 }
 ```
 
+## Text along a path
+
+Text along any line: a box, a wave, a spiral. `fctx_draw_string_path` takes
+the points of the line, and `closed` joins the last one to the first. Curves
+are short segments: here `sin_lookup` makes the wave, and
+[`fpoint_round_corners`](api/fctx.md#fpoint_round_corners) rounds the box, so
+that the letters turn smoothly at its corners. For a plain circle,
+`fctx_draw_string_arc` above needs no points.
+
+<p class="screens">
+<span><img src="images/color-rect-recipe-text-path.png" alt="Text all around a box with rounded corners and a second text along a wave inside it, on a rectangular color screen"><br>basalt</span>
+<span><img src="images/color-round-recipe-text-path.png" alt="Text all around a box with rounded corners and a second text along a wave inside it, on a round screen"><br>chalk</span>
+<span><img src="images/bw-rect-recipe-text-path.png" alt="Text all around a box with rounded corners and a second text along a wave inside it, on a black and white screen"><br>aplite, diorite, flint</span>
+<span><img src="images/color-emery-recipe-text-path.png" alt="Text all around a box with rounded corners and a second text along a wave inside it, on a larger rectangular color screen"><br>emery</span>
+<span><img src="images/color-gabbro-recipe-text-path.png" alt="Text all around a box with rounded corners and a second text along a wave inside it, on a larger round screen"><br>gabbro</span>
+</p>
+
+<!-- recipe: text-path -->
+```c
+// Text around a box with rounded corners, and along a wave inside it.
+static void draw_paths(GContext* ctx, GRect bounds, FFont* font, const char* around, const char* wave) {
+    FContext f;
+    if (!fctx_init_context(&f, ctx)) {
+        return;
+    }
+    int half = (bounds.size.w < bounds.size.h ? bounds.size.w : bounds.size.h) / 3;
+    fctx_set_offset(&f, g2fpoint(grect_center_point(&bounds)));
+    fctx_set_fill_color(&f, GColorWhite);
+    fctx_begin_fill(&f);
+
+    // The box, clockwise from the top left, then its corners rounded.
+    FPoint box[4] = { FPointI(-half, -half), FPointI(half, -half), FPointI(half, half), FPointI(-half, half) };
+    FPoint round[4 * FPOINTS_PER_CORNER];
+    uint32_t count = fpoint_round_corners(round, box, 4, true, INT_TO_FIXED(half / 2));
+    fctx_set_text_cap_height(&f, font, half / 5);
+    fctx_draw_string_path(&f, around, font, round, count, true, GTextAlignmentLeft, FTextAnchorBaseline);
+
+    // One and a half turns of a sine, left to right.
+    FPoint line[25];
+    for (int i = 0; i < 25; i++) {
+        line[i].x = INT_TO_FIXED(half) * (i - 12) / 13;
+        line[i].y = -sin_lookup(i * TRIG_MAX_ANGLE / 16) * INT_TO_FIXED(half) / 6 / TRIG_MAX_RATIO;
+    }
+    fctx_set_text_cap_height(&f, font, half / 6);
+    fctx_draw_string_path(&f, wave, font, line, 25, false, GTextAlignmentCenter, FTextAnchorCapMiddle);
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+}
+```
+
 ## Icons from SVG
 
 Draw the icon in any editor, on a 100 x 90 artboard here, and compile it:
@@ -247,9 +305,11 @@ draw it at any size and angle: the pivot is its center, the scale maps its
 do not overlap.
 
 <p class="screens">
-<img src="images/color-rect-recipe-svg-icon.png" alt="A heart icon at three sizes and angles, on a rectangular color screen">
-<img src="images/color-round-recipe-svg-icon.png" alt="A heart icon at three sizes and angles, on a round screen">
-<img src="images/bw-rect-recipe-svg-icon.png" alt="A heart icon at three sizes and angles, on a black and white screen">
+<span><img src="images/color-rect-recipe-svg-icon.png" alt="A heart icon at three sizes and angles, on a rectangular color screen"><br>basalt</span>
+<span><img src="images/color-round-recipe-svg-icon.png" alt="A heart icon at three sizes and angles, on a round screen"><br>chalk</span>
+<span><img src="images/bw-rect-recipe-svg-icon.png" alt="A heart icon at three sizes and angles, on a black and white screen"><br>aplite, diorite, flint</span>
+<span><img src="images/color-emery-recipe-svg-icon.png" alt="A heart icon at three sizes and angles, on a larger rectangular color screen"><br>emery</span>
+<span><img src="images/color-gabbro-recipe-svg-icon.png" alt="A heart icon at three sizes and angles, on a larger round screen"><br>gabbro</span>
 </p>
 
 <!-- recipe: svg-icon -->
@@ -292,9 +352,11 @@ screen coordinates (`fctx_init_context_layer` makes one that draws in the
 layer's).
 
 <p class="screens">
-<img src="images/color-rect-recipe-rect-context.png" alt="The digital clock with a seconds bar under it, on a rectangular color screen">
-<img src="images/color-round-recipe-rect-context.png" alt="The digital clock with a seconds bar under it, on a round screen">
-<img src="images/bw-rect-recipe-rect-context.png" alt="The digital clock with a seconds bar under it, on a black and white screen">
+<span><img src="images/color-rect-recipe-rect-context.png" alt="The digital clock with a seconds bar under it, on a rectangular color screen"><br>basalt</span>
+<span><img src="images/color-round-recipe-rect-context.png" alt="The digital clock with a seconds bar under it, on a round screen"><br>chalk</span>
+<span><img src="images/bw-rect-recipe-rect-context.png" alt="The digital clock with a seconds bar under it, on a black and white screen"><br>aplite, diorite, flint</span>
+<span><img src="images/color-emery-recipe-rect-context.png" alt="The digital clock with a seconds bar under it, on a larger rectangular color screen"><br>emery</span>
+<span><img src="images/color-gabbro-recipe-rect-context.png" alt="The digital clock with a seconds bar under it, on a larger round screen"><br>gabbro</span>
 </p>
 
 <!-- recipe: rect-context -->

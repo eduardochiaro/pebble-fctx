@@ -57,6 +57,10 @@ Left to do:
 
 # Additions to `pebble-fctx`
 
+## Done
+
+- **Text along a path**, `fctx_draw_string_path`: text along any list of points (box, wave, spiral), open or closed. Prototyped on December 19, 2026, added on December 26 with `fpoint_round_corners`, which rounds the corners of a shape. Possible follow-up: text along an SVG path.
+
 ## To add
 
 ### 1. Arc box with rounded corners

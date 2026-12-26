@@ -1,6 +1,7 @@
 // Host rendering tests: draws each scene on each screen configuration,
 // prints "<name> <hash>" per image and writes <outdir>/<name>.png.
 // Usage: render <outdir> <variant>. Exits non-zero if a check fails.
+#include <math.h>
 #include <pebble.h>
 #include <fctx.h>
 #include <ffont.h>
@@ -472,6 +473,98 @@ static void scene_text_arc(GContext* ctx, GSize s) {
     fctx_deinit_context(&f);
 }
 
+static int distance(FPoint a, FPoint b) {
+    return (int)lround(hypot(a.x - b.x, a.y - b.y));
+}
+
+static void check_round_corners(void) {
+    FPoint out[5 * FPOINTS_PER_CORNER];
+    // A box: each corner is a quarter circle around a point radius inside it.
+    FPoint box[4] = { FPointI(-50, -30), FPointI(50, -30), FPointI(50, 30), FPointI(-50, 30) };
+    fixed_t r = INT_TO_FIXED(20);
+    CHECK(fpoint_round_corners(out, box, 4, true, r) == 28, "box points");
+    for (int i = 0; i < 28; i++) {
+        FPoint b = box[i / 7];
+        FPoint c = FPoint(b.x + (b.x < 0 ? r : -r), b.y + (b.y < 0 ? r : -r));
+        CHECK(abs(distance(out[i], c) - r) <= 1, "box point %d is %d from its center", i, distance(out[i], c));
+    }
+    CHECK(out[0].x == box[0].x && out[6].y == box[0].y, "box corner ends off its sides");
+    // Too large for the short sides: half of them.
+    CHECK(fpoint_round_corners(out, box, 4, true, INT_TO_FIXED(500)) == 28, "large radius points");
+    CHECK(distance(out[0], box[0]) == INT_TO_FIXED(30) && distance(out[6], box[0]) == INT_TO_FIXED(30), "large radius not capped");
+    // An equilateral triangle rounded to its inner circle is that circle.
+    FPoint tri[3];
+    for (int i = 0; i < 3; i++) {
+        tri[i] = fpoint_polar(FPointZero, i * TRIG_MAX_ANGLE / 3, INT_TO_FIXED(60));
+    }
+    CHECK(fpoint_round_corners(out, tri, 3, true, INT_TO_FIXED(30)) == 21, "triangle points");
+    for (int i = 0; i < 21; i++) {
+        CHECK(abs(distance(out[i], FPointZero) - INT_TO_FIXED(30)) <= 2, "triangle point %d", i);
+    }
+    // Open: the ends stay. So do repeated, straight on and unrounded points.
+    CHECK(fpoint_round_corners(out, box, 4, false, r) == 16, "open points");
+    CHECK(distance(out[0], box[0]) == 0 && distance(out[15], box[3]) == 0, "open ends moved");
+    FPoint odd[5] = { FPointI(0, 0), FPointI(10, 0), FPointI(20, 0), FPointI(20, 0), FPointI(20, 10) };
+    CHECK(fpoint_round_corners(out, odd, 5, false, r) == 5, "straight or repeated points rounded");
+    CHECK(fpoint_round_corners(out, box, 4, true, 0) == 4, "radius 0");
+    CHECK(fpoint_round_corners(out, box, 0, true, r) == 0, "no points");
+    CHECK(fpoint_round_corners(out, box, 1, true, r) == 1, "one point");
+    // Straight back: no circle fits, but nothing breaks.
+    CHECK(fpoint_round_corners(out, box, 2, true, r) == 14, "two points");
+}
+
+static void scene_text_path(GContext* ctx, GSize s) {
+    FContext f;
+    fctx_init_context(&f, ctx);
+    fctx_begin_fill(&f);
+    fctx_set_offset(&f, FPointI(s.w / 2, s.h / 2));
+
+    // A square with sharp corners, all the way round. Rotation is ignored.
+    FPoint square[4] = { FPointI(-48, -48), FPointI(48, -48), FPointI(48, 48), FPointI(-48, 48) };
+    fill(&f, GColorWhite);
+    fctx_set_text_cap_height(&f, s_font, 9);
+    fctx_set_rotation(&f, TRIG_MAX_ANGLE / 8);
+    fctx_draw_string_path(&f, "AROUND THE SQUARE AND ALL THE WAY BACK, past its end", s_font, square, 4, true,
+                          GTextAlignmentLeft, FTextAnchorBaseline);
+    CHECK(f.transform_rotation == TRIG_MAX_ANGLE / 8 && f.transform_offset.x == INT_TO_FIXED(s.w / 2), "transform changed");
+
+    // Open: a spiral from its start, a wave from its middle, a corner to its end.
+    FPoint p[61];
+    for (int i = 0; i < 61; i++) {
+        p[i] = fpoint_polar(FPointI(0, -8), i * TRIG_MAX_ANGLE / 30, INT_TO_FIXED(8) + i * 6);
+    }
+    fill(&f, GColorYellow);
+    fctx_set_text_cap_height(&f, s_font, 6);
+    fctx_draw_string_path(&f, "a spiral, all the way out to its end and off it", s_font, p, 61, false,
+                          GTextAlignmentLeft, FTextAnchorBaseline);
+    for (int i = 0; i < 25; i++) {
+        p[i] = FPoint(INT_TO_FIXED(-42 + i * 84 / 24), INT_TO_FIXED(36) + sin_lookup(i * TRIG_MAX_ANGLE / 12) * 64 / TRIG_MAX_RATIO);
+    }
+    fill(&f, GColorCyan);
+    fctx_set_text_letter_spacing(&f, FIX1);
+    fctx_draw_string_path(&f, "wave AV", s_font, p, 25, false, GTextAlignmentCenter, FTextAnchorCapMiddle);
+    fctx_set_text_letter_spacing(&f, 0);
+    // Closed, over the first point: centered on it and ending at it. The
+    // repeated point is a segment without length.
+    FPoint top[5] = { FPointI(0, -64), FPointI(0, -64), FPointI(40, -64), FPointI(40, -60), FPointI(-40, -60) };
+    fill(&f, GColorGreen);
+    fctx_draw_string_path(&f, "MIDDLE", s_font, top, 5, true, GTextAlignmentCenter, FTextAnchorBaseline);
+    for (int i = 0; i < 5; i++) {
+        top[i].y += INT_TO_FIXED(134);
+    }
+    fctx_draw_string_path(&f, "END", s_font, top, 5, true, GTextAlignmentRight, FTextAnchorBaseline);
+
+    // Nothing: no path, no length, no font, no text.
+    FPoint same[2] = { FPointZero, FPointZero };
+    fctx_draw_string_path(&f, "12", s_font, square, 1, false, GTextAlignmentLeft, FTextAnchorBaseline);
+    fctx_draw_string_path(&f, "12", s_font, NULL, 4, true, GTextAlignmentLeft, FTextAnchorBaseline);
+    fctx_draw_string_path(&f, "12", s_font, same, 2, true, GTextAlignmentLeft, FTextAnchorBaseline);
+    fctx_draw_string_path(&f, "12", NULL, square, 4, true, GTextAlignmentLeft, FTextAnchorBaseline);
+    fctx_draw_string_path(&f, "", s_font, square, 4, true, GTextAlignmentRight, FTextAnchorBaseline);
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+}
+
 // A frame around the layer's edge and text in its middle, in its coordinates.
 static void draw_panel(GContext* ctx, const Layer* layer, GColor c) {
     FContext f;
@@ -527,6 +620,10 @@ static void scene_recipe_curved_text(GContext* ctx, GSize s) {
     draw_curved(ctx, GRect(0, 0, s.w, s.h), s_font, "FRIDAY", "18 DECEMBER");
 }
 
+static void scene_recipe_text_path(GContext* ctx, GSize s) {
+    draw_paths(ctx, GRect(0, 0, s.w, s.h), s_font, "AROUND THE BOX AND ALL THE WAY BACK", "one squiggly line");
+}
+
 static void scene_recipe_svg_icon(GContext* ctx, GSize s) {
     draw_icons(ctx, GRect(0, 0, s.w, s.h), s_heart);
 }
@@ -551,10 +648,12 @@ static const struct { const char* name; Scene draw; } k_scenes[] = {
     { "arc-lines", scene_arc_lines },
     { "layer", scene_layer },
     { "text-arc", scene_text_arc },
+    { "text-path", scene_text_path },
     { "recipe-analog-clock", scene_recipe_analog_clock },
     { "recipe-progress-ring", scene_recipe_progress_ring },
     { "recipe-digital-clock", scene_recipe_digital_clock },
     { "recipe-curved-text", scene_recipe_curved_text },
+    { "recipe-text-path", scene_recipe_text_path },
     { "recipe-svg-icon", scene_recipe_svg_icon },
     { "recipe-rect-context", scene_recipe_rect_context },
 };
@@ -765,15 +864,18 @@ typedef struct {
     GSize size;
     bool round;
     bool aa;
+    bool recipes_only; // sizes added for the docs: the other scenes are drawn for 144x168
 } Screen;
 
 static const Screen k_screens[] = {
 #ifdef PBL_COLOR
-    { "rect", {144, 168}, false, true },
-    { "round", {180, 180}, true, true },
-    { "noaa", {144, 168}, false, false },
+    { "rect", {144, 168}, false, true, false },
+    { "round", {180, 180}, true, true, false },
+    { "noaa", {144, 168}, false, false, false },
+    { "emery", {200, 228}, false, true, true },
+    { "gabbro", {260, 260}, true, true, true },
 #else
-    { "rect", {144, 168}, false, false },
+    { "rect", {144, 168}, false, false, false },
 #endif
 };
 
@@ -857,12 +959,15 @@ int main(int argc, char** argv) {
     for (size_t i = 0; i < ARRAY_LENGTH(k_screens); i++) {
         const Screen* sc = &k_screens[i];
 #ifdef PBL_COLOR
-        if (aa_8x8 && !sc->aa) {
-            continue; // the same as in the 4x4 variant
+        if (aa_8x8 && (!sc->aa || sc->recipes_only)) {
+            continue; // the same as in the 4x4 variant, or not shown in the docs
         }
         fctx_enable_aa(sc->aa);
 #endif
         for (size_t k = 0; k < ARRAY_LENGTH(k_scenes); k++) {
+            if (sc->recipes_only && strncmp(k_scenes[k].name, "recipe-", 7) != 0) {
+                continue;
+            }
             s_font = ram;
             s_kern = kern;
             uint64_t h = render(argv[1], argv[2], sc, k, true);
@@ -906,6 +1011,7 @@ int main(int argc, char** argv) {
     }
     CHECK(ffont_fit_cap_height(ram, "", 48, FIX1) == 48 && ffont_fit_cap_height(ram, "1", 48, 0) == 0, "fit limits");
 
+    check_round_corners();
     FPoint east = fpoint_polar(FPointI(10, 20), TRIG_MAX_ANGLE / 4, INT_TO_FIXED(3000));
     CHECK(abs(east.x - INT_TO_FIXED(3010)) <= 1 && abs(east.y - INT_TO_FIXED(20)) <= 1, "polar %d %d", (int)east.x, (int)east.y);
 

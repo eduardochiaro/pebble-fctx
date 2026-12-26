@@ -58,14 +58,24 @@ needs a new copy.
 
 static FrameCache* s_cache;
 
+// False while the window slides in or out: a copy taken then is off for good,
+// and one put back then covers the whole screen at once.
+static bool at_rest(const Layer* layer) {
+    GPoint origin = layer_get_frame(window_get_root_layer(layer_get_window(layer))).origin;
+    return origin.x == 0 && origin.y == 0;
+}
+
 // The layer's update procedure.
 static void update(Layer* layer, GContext* ctx) {
     GRect bounds = layer_get_bounds(layer);
-    if (!frame_cache_draw(s_cache, ctx)) {
-        // No copy yet, or no room for one: draw it all, then try to keep it.
+    if (!at_rest(layer) || !frame_cache_draw(s_cache, ctx)) {
+        // Sliding, no copy yet, or no room for one: draw it all, then try to
+        // keep it.
         draw_dial(ctx, bounds);
-        frame_cache_destroy(s_cache);
-        s_cache = frame_cache_create(ctx, KEEP_FREE);
+        if (at_rest(layer)) {
+            frame_cache_destroy(s_cache);
+            s_cache = frame_cache_create(ctx, KEEP_FREE);
+        }
     }
     draw_hands(ctx, bounds);
 }
@@ -99,7 +109,10 @@ This goes with the code above:
 static bool s_date_changed;
 
 // Call it first in the update procedure, before the copy is put back.
-static void refresh_date(GContext* ctx, GRect bounds) {
+static void refresh_date(const Layer* layer, GContext* ctx, GRect bounds) {
+    if (!at_rest(layer)) {
+        return; // it is drawn again when the window stops
+    }
     if (s_date_changed && frame_cache_draw(s_cache, ctx)) {
         // The dial without its hands: draw the new date over the old one, and
         // copy it again.
@@ -132,9 +145,13 @@ what you allocate while drawing over the copy:
 - **Flat colors.** On color watches each row is kept as runs of one color, 2
   bytes a run. Photos and dithered pictures don't compress: they are kept as
   they are, a byte a pixel, which is often more than the heap has.
+- **Text over a drawn dial.** Pebble has no partial redraw: when any layer is
+  marked dirty, the whole window is drawn again. Changing the text of a
+  `TextLayer` also runs the dial's update procedure. Keep the `TextLayer` above
+  the dial's layer, so that it stays out of the copy.
 
-It is not worth it for a watchface that is quick to draw, or that changes
-everywhere on every tick.
+It is not worth it for a watchface that is quick to draw, such as one made only
+of `TextLayer`, or that changes everywhere on every tick.
 
 ## What it costs
 
@@ -160,5 +177,12 @@ The code adds about 430 bytes to a color app, 190 to a black and white one.
   layers that update on their own above it: they are drawn after it, as usual.
 - When the dial changes, destroy the copy, or the old one comes back. If only
   one piece changes, [update that piece](#update-one-piece) instead.
-- See the [API](api.md) and the
-  [changelog](https://github.com/eduardochiaro/pblkit/blob/main/pebble-frame-cache/CHANGELOG.md).
+- **Use the copy only when the window is at rest.** An animated
+  `window_stack_push` over another window, or an animated pop back to yours,
+  draws it while it slides in. A copy taken then holds the shifted screen, with
+  the other window in it, and is put back like that every time. A good copy put
+  back then fills the screen at once: the dial jumps in instead of sliding.
+  `at_rest` in the [recipe](#a-cached-dial) checks for both, and the dial is
+  drawn whole until the window stops. The first window of an app does not slide
+  in, so a watchface with a single window is not affected.
+- See the [API](api.md) and the [changelog](changelog.md).

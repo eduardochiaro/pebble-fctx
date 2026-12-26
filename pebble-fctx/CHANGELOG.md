@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.1.0 (not released)
+* `fctx_draw_string_path`: text along any line of points, open or closed: a box, a wave, a spiral.  Kerning, letter spacing, alignment and anchors as in `fctx_draw_string`, one line of text.  Linked only into apps that use it.
+* `fpoint_round_corners`: rounds the corners of a shape made of points, for text along it or for `fctx_draw_path`.
+
 ## v2.0.1
 * The repository is now [eduardochiaro/pblkit](https://github.com/eduardochiaro/pblkit) and the documentation is at https://pblkit.com/: links updated.  No change to the drawing code; the package name stays the same.
 

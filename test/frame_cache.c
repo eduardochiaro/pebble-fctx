@@ -127,6 +127,9 @@ static void check_limits(void) {
 #define PBL_DISPLAY_HEIGHT 168
 static int s_dials, s_hand_x, s_date;
 static void layer_mark_dirty(Layer* layer) {}
+typedef Layer Window; // here a window is its root layer
+static Window* layer_get_window(const Layer* layer) { return layer->parent; }
+static Layer* window_get_root_layer(Window* window) { return window; }
 static int date_pixels(int x, int y) { return 0xC0 | (s_date * 5 + x) % 64; }
 static void draw_date(GContext* ctx, GRect bounds) {
     for (int y = 60; y < 80; y++) { // the hands cross it
@@ -151,14 +154,24 @@ static void draw_hands(GContext* ctx, GRect bounds) {
 
 static FrameCache* s_cache;
 
+// False while the window slides in or out: a copy taken then is off for good,
+// and one put back then covers the whole screen at once.
+static bool at_rest(const Layer* layer) {
+    GPoint origin = layer_get_frame(window_get_root_layer(layer_get_window(layer))).origin;
+    return origin.x == 0 && origin.y == 0;
+}
+
 // The layer's update procedure.
 static void update(Layer* layer, GContext* ctx) {
     GRect bounds = layer_get_bounds(layer);
-    if (!frame_cache_draw(s_cache, ctx)) {
-        // No copy yet, or no room for one: draw it all, then try to keep it.
+    if (!at_rest(layer) || !frame_cache_draw(s_cache, ctx)) {
+        // Sliding, no copy yet, or no room for one: draw it all, then try to
+        // keep it.
         draw_dial(ctx, bounds);
-        frame_cache_destroy(s_cache);
-        s_cache = frame_cache_create(ctx, KEEP_FREE);
+        if (at_rest(layer)) {
+            frame_cache_destroy(s_cache);
+            s_cache = frame_cache_create(ctx, KEEP_FREE);
+        }
     }
     draw_hands(ctx, bounds);
 }
@@ -182,7 +195,10 @@ static void unload(void) {
 static bool s_date_changed;
 
 // Call it first in the update procedure, before the copy is put back.
-static void refresh_date(GContext* ctx, GRect bounds) {
+static void refresh_date(const Layer* layer, GContext* ctx, GRect bounds) {
+    if (!at_rest(layer)) {
+        return; // it is drawn again when the window stops
+    }
     if (s_date_changed && frame_cache_draw(s_cache, ctx)) {
         // The dial without its hands: draw the new date over the old one, and
         // copy it again.
@@ -196,7 +212,8 @@ static void refresh_date(GContext* ctx, GRect bounds) {
 
 static void check_recipes(void) {
     GRect bounds = GRect(0, 0, PBL_DISPLAY_WIDTH, PBL_DISPLAY_HEIGHT);
-    Layer layer = { .frame = bounds, .bounds = bounds };
+    Layer root = { .frame = bounds, .bounds = bounds };
+    Layer layer = { .parent = &root, .frame = bounds, .bounds = bounds };
     GContext* cached = stub_screen_create(bounds.size, false, 0);
     GContext* plain = stub_screen_create(bounds.size, false, 0);
     for (int tick = 0; tick < 10; tick++) {
@@ -206,7 +223,7 @@ static void check_recipes(void) {
             s_date++; // drawn into the copy: the dial is not drawn again
             s_date_changed = true;
         }
-        refresh_date(cached, bounds);
+        refresh_date(&layer, cached, bounds);
         update(&layer, cached);
         CHECK(s_dials == (tick < 5 ? 1 : 2), "tick %d: %d dials", tick, s_dials);
         if (tick == 4) {
@@ -218,6 +235,21 @@ static void check_recipes(void) {
         CHECK(!memcmp(gbitmap_get_data(stub_screen_bitmap(cached)), gbitmap_get_data(stub_screen_bitmap(plain)), screen_bytes(plain)),
               "tick %d differs from a full redraw", tick);
     }
+    // While the window slides, no copy is taken and a new date has to wait.
+    FrameCache* before = s_cache;
+    root.frame.origin.x = PBL_DISPLAY_WIDTH - 1;
+    s_date_changed = true;
+    refresh_date(&layer, cached, bounds);
+    CHECK(s_cache == before && s_date_changed, "date copied while sliding");
+    s_dials = 0;
+    update(&layer, cached);
+    CHECK(s_dials == 1 && s_cache == before, "copy used while sliding");
+    dial_changed(&layer);
+    update(&layer, cached);
+    CHECK(!s_cache, "dial copied while sliding");
+    root.frame.origin.x = 0;
+    update(&layer, cached);
+    CHECK(s_cache, "no copy at rest");
     unload();
     // Without room, the dial is drawn every time.
     s_dials = 0;
@@ -225,7 +257,7 @@ static void check_recipes(void) {
     for (int tick = 0; tick < 3; tick++) {
         s_date++;
         s_date_changed = true;
-        refresh_date(cached, bounds);
+        refresh_date(&layer, cached, bounds);
         update(&layer, cached);
         paint(plain, bands);
         draw_date(plain, bounds);

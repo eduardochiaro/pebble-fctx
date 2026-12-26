@@ -144,6 +144,38 @@ static void draw_curved(GContext* ctx, GRect bounds, FFont* font, const char* da
 }
 // end recipe
 
+// recipe: text-path
+// Text around a box with rounded corners, and along a wave inside it.
+static void draw_paths(GContext* ctx, GRect bounds, FFont* font, const char* around, const char* wave) {
+    FContext f;
+    if (!fctx_init_context(&f, ctx)) {
+        return;
+    }
+    int half = (bounds.size.w < bounds.size.h ? bounds.size.w : bounds.size.h) / 3;
+    fctx_set_offset(&f, g2fpoint(grect_center_point(&bounds)));
+    fctx_set_fill_color(&f, GColorWhite);
+    fctx_begin_fill(&f);
+
+    // The box, clockwise from the top left, then its corners rounded.
+    FPoint box[4] = { FPointI(-half, -half), FPointI(half, -half), FPointI(half, half), FPointI(-half, half) };
+    FPoint round[4 * FPOINTS_PER_CORNER];
+    uint32_t count = fpoint_round_corners(round, box, 4, true, INT_TO_FIXED(half / 2));
+    fctx_set_text_cap_height(&f, font, half / 5);
+    fctx_draw_string_path(&f, around, font, round, count, true, GTextAlignmentLeft, FTextAnchorBaseline);
+
+    // One and a half turns of a sine, left to right.
+    FPoint line[25];
+    for (int i = 0; i < 25; i++) {
+        line[i].x = INT_TO_FIXED(half) * (i - 12) / 13;
+        line[i].y = -sin_lookup(i * TRIG_MAX_ANGLE / 16) * INT_TO_FIXED(half) / 6 / TRIG_MAX_RATIO;
+    }
+    fctx_set_text_cap_height(&f, font, half / 6);
+    fctx_draw_string_path(&f, wave, font, line, 25, false, GTextAlignmentCenter, FTextAnchorCapMiddle);
+    fctx_end_fill(&f);
+    fctx_deinit_context(&f);
+}
+// end recipe
+
 // recipe: svg-icon
 // A path compiled from SVG, drawn at any size and angle. The path was drawn
 // 100 x 90 units in the SVG, so its center is (50, 45).

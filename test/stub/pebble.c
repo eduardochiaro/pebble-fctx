@@ -141,6 +141,11 @@ int32_t cos_lookup(int32_t angle) {
     return (int32_t)lround(cos(angle * 2 * M_PI / TRIG_MAX_ANGLE) * TRIG_MAX_RATIO);
 }
 
+int32_t atan2_lookup(int16_t y, int16_t x) {
+    int32_t a = (int32_t)lround(atan2(y, x) / (2 * M_PI) * TRIG_MAX_ANGLE);
+    return a < 0 ? a + TRIG_MAX_ANGLE : a;
+}
+
 ResHandle resource_get_handle(uint32_t resource_id) { return stub_resources[resource_id]; }
 
 size_t resource_size(ResHandle h) {

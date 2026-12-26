@@ -257,6 +257,48 @@ static void scene6(GContext *ctx, GRect b) {
 #endif
 }
 
+static void path_text(FContext *f, const char *str, int cap, FPoint *p, int n, bool closed, GTextAlignment align) {
+  fctx_set_text_cap_height(f, s_font, cap);
+  fctx_draw_string_path(f, str, s_font, p, n, closed, align, FTextAnchorBaseline);
+}
+
+// Text along a box with rounded corners, a circle, a spiral and a wave.
+static void scene7(GContext *ctx, GRect b) {
+  static FPoint p[61];
+  FContext f;
+  fctx_init_context(&f, ctx);
+  int half = (b.size.w < b.size.h ? b.size.w : b.size.h) * 3 / 8 - PBL_IF_ROUND_ELSE(8, 0);
+  fctx_set_offset(&f, g2fpoint(grect_center_point(&b)));
+  fctx_begin_fill(&f);
+  fill(&f, GColorWhite);
+  FPoint box[4] = { FPointI(-half, -half), FPointI(half, -half), FPointI(half, half), FPointI(-half, half) };
+  int n = fpoint_round_corners(p, box, 4, true, INT_TO_FIXED(half / 3));
+  path_text(&f, "AROUND THE BOX AND ALL THE WAY BACK", half / 6, p, n, true, GTextAlignmentLeft);
+
+  fill(&f, PBL_IF_COLOR_ELSE(GColorYellow, GColorWhite));
+  fctx_set_offset(&f, FPointI(b.size.w / 2 - half / 2, b.size.h / 2 - half / 3));
+  for (int i = 0; i < 40; i++) {
+    p[i] = fpoint_polar(FPointZero, i * TRIG_MAX_ANGLE / 40, INT_TO_FIXED(half) * 3 / 10);
+  }
+  path_text(&f, "ROUND THE CIRCLE", half / 8, p, 40, true, GTextAlignmentCenter);
+
+  fill(&f, PBL_IF_COLOR_ELSE(GColorCyan, GColorWhite));
+  fctx_set_offset(&f, FPointI(b.size.w / 2 + half * 2 / 5, b.size.h / 2 - half / 3));
+  for (int i = 0; i < 61; i++) {
+    p[i] = fpoint_polar(FPointZero, i * TRIG_MAX_ANGLE / 30, INT_TO_FIXED(half) / 12 + i * half * 16 / 160);
+  }
+  path_text(&f, "a spiral, out to its end", half / 8, p, 61, false, GTextAlignmentLeft);
+
+  fill(&f, PBL_IF_COLOR_ELSE(GColorOrange, GColorWhite));
+  fctx_set_offset(&f, FPointI(b.size.w / 2, b.size.h / 2 + half * 6 / 10));
+  for (int i = 0; i < 49; i++) {
+    p[i] = FPoint(INT_TO_FIXED(half) * (i - 24) / 27, -sin_lookup(i * TRIG_MAX_ANGLE / 24) * half * 2 / TRIG_MAX_RATIO);
+  }
+  path_text(&f, "a squiggly line", half / 7, p, 49, false, GTextAlignmentCenter);
+  fctx_end_fill(&f);
+  fctx_deinit_context(&f);
+}
+
 static void small_update(Layer *layer, GContext *ctx) {
   // The visible part of the layer, in its own coordinates.
   GRect frame = layer_get_frame(layer), bounds = layer_get_bounds(layer);
@@ -300,13 +342,15 @@ static void update(Layer *layer, GContext *ctx) {
     scene4(ctx, b);
   } else if (s_scene == 5) {
     scene5(ctx, b);
-  } else {
+  } else if (s_scene == 6) {
     scene6(ctx, b);
+  } else {
+    scene7(ctx, b);
   }
 }
 
 static void select_click(ClickRecognizerRef r, void *context) {
-  s_scene = (s_scene + 1) % 7;
+  s_scene = (s_scene + 1) % 8;
   layer_set_hidden(s_small, s_scene != 4);
   layer_mark_dirty(s_layer);
 }

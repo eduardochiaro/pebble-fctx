@@ -15,10 +15,12 @@ rounded rectangles, Bézier paths, paths compiled from SVG, and text in any
 TrueType, OpenType or SVG font, at any size and angle.
 
 <p class="screens">
-<img src="images/color-rect-recipe-analog-clock.png" alt="Analog clock with tick marks and round-capped hands">
-<img src="images/color-round-recipe-progress-ring.png" alt="Progress ring at 70 percent on a round screen">
-<img src="images/color-rect-recipe-digital-clock.png" alt="Digital clock, 12:34, with the date under it">
-<img src="images/bw-rect-recipe-svg-icon.png" alt="Heart icons at three sizes on a black and white screen">
+<span><img src="images/color-rect-recipe-analog-clock.png" alt="Analog clock with tick marks and round-capped hands"><br>basalt</span>
+<span><img src="images/color-round-recipe-progress-ring.png" alt="Progress ring at 70 percent on a round screen"><br>chalk</span>
+<span><img src="images/color-rect-recipe-digital-clock.png" alt="Digital clock, 12:34, with the date under it"><br>basalt</span>
+<span><img src="images/bw-rect-recipe-svg-icon.png" alt="Heart icons at three sizes on a black and white screen"><br>aplite, diorite, flint</span>
+<span><img src="images/color-emery-recipe-svg-icon.png" alt="Heart icons at three sizes and angles on a larger rectangular screen"><br>emery</span>
+<span><img src="images/color-gabbro-recipe-curved-text.png" alt="FRIDAY and 18 DECEMBER curved along the edge of a larger round screen"><br>gabbro</span>
 </p>
 
 Every picture in this section is rendered by the library's own tests, from the
@@ -54,7 +56,8 @@ static void update(Layer* layer, GContext* ctx) {
 
 - [Getting started](getting-started.md): install, a first watchface, build.
 - [Concepts](concepts.md): fixed point, fills, transforms, anti-aliasing.
-- [Recipes](recipes.md): analog hands, progress rings, digital clocks, curved text, icons.
+- [Recipes](recipes.md): analog hands, progress rings, digital clocks, curved text,
+  text along a path, icons.
 - [API reference](api/index.md): every function.
 - [Fonts and the compiler](fonts.md): from a `.ttf` to text on the watch.
 - [Memory and performance](memory.md): what it costs on a 64 KB watch.

@@ -64,7 +64,7 @@ fixtures:
 docs:
 	rm -rf ../docs/pebble-fctx/images
 	mkdir -p ../docs/pebble-fctx/images
-	cp golden/color-rect-recipe-*.png golden/color-round-recipe-*.png golden/bw-rect-recipe-*.png ../docs/pebble-fctx/images/
+	cp $(foreach s,color-rect color-round color-emery color-gabbro bw-rect,golden/$(s)-recipe-*.png) ../docs/pebble-fctx/images/
 
 clean:
 	rm -rf $(OUT)

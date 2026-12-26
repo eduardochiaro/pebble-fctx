@@ -98,6 +98,7 @@ typedef enum { GTextAlignmentLeft, GTextAlignmentCenter, GTextAlignmentRight } G
 #define TRIG_MAX_ANGLE 0x10000
 int32_t sin_lookup(int32_t angle);
 int32_t cos_lookup(int32_t angle);
+int32_t atan2_lookup(int16_t y, int16_t x);
 
 typedef enum {
     APP_LOG_LEVEL_ERROR = 1,

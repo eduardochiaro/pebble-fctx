@@ -73,6 +73,11 @@ td {
   gap: 14px;
   align-items: flex-start;
 }
+// A screenshot and, under it, the platforms with that screen.
+.screens span {
+  font-size: 0.75rem;
+  text-align: center;
+}
 .screens img {
   image-rendering: pixelated;
   width: auto;

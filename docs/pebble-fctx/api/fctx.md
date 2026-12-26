@@ -58,6 +58,33 @@ clockwise. Does not overflow, however large `r` is.
 FPoint tip = fpoint_polar(center, hour * TRIG_MAX_ANGLE / 12, INT_TO_FIXED(40));
 ```
 
+### fpoint_round_corners
+
+```c
+#define FPOINTS_PER_CORNER 7
+uint32_t fpoint_round_corners(FPoint* out, const FPoint* points, uint32_t num_points, bool closed, fixed_t radius);
+```
+
+Rounds the corners of a line through `points`, for
+[`fctx_draw_string_path`](#fctx_draw_string_path) or
+[`fctx_draw_path`](#fctx_draw_path). Each corner becomes an arc of `radius`,
+as `FPOINTS_PER_CORNER` points. New in 2.1.
+
+- `out` needs room for `FPOINTS_PER_CORNER` points for each of `points`, and
+  must be another array. Returns how many were written.
+- `closed` joins the last point to the first. On an open line the two ends
+  stay as they are.
+- A corner takes up at most half of each side beside it, so where the sides
+  are short its radius is smaller.
+
+```c
+FPoint box[4] = { FPointI(-48, -48), FPointI(48, -48), FPointI(48, 48), FPointI(-48, 48) };
+FPoint round[4 * FPOINTS_PER_CORNER];
+uint32_t count = fpoint_round_corners(round, box, 4, true, INT_TO_FIXED(20));
+fctx_draw_string_path(&f, "AROUND THE BOX", font, round, count, true,
+                      GTextAlignmentLeft, FTextAnchorBaseline);
+```
+
 ### FContext
 
 The drawing state: the buffer, the fill color and bias, the transform and
@@ -538,3 +565,40 @@ The text covers an angle of `width * TRIG_MAX_ANGLE / (2 * pi * r)`, with
 `width` from [`fctx_string_width`](#fctx_string_width). The other way round,
 the arc's length is the `max_width` to pass to
 [`ffont_fit_cap_height`](ffont.md#ffont_fit_cap_height).
+
+### fctx_draw_string_path
+
+```c
+void fctx_draw_string_path(FContext* fctx, const char* text, FFont* font, const FPoint* points, uint32_t num_points,
+                           bool closed, GTextAlignment alignment, FTextAnchor anchor);
+```
+
+Draws one line of `text` along the straight segments between `points`, each
+character turned to follow them, at the current size, with kerning and letter
+spacing. New in 2.1.
+
+- `points` are fixed point pixels from the offset. The scale, which is the
+  text's size, and the rotation do not apply to them.
+- The tops of the letters are on the left of the way the points go: up for a
+  line from left to right, outward for a shape drawn clockwise. Reverse the
+  points to turn the text over.
+- `closed` joins the last point to the first.
+- `alignment`: on an open path the text is at its start, middle or end. On a
+  closed one it starts at the first point, is centered on it or ends there.
+- `anchor`: the height of the letters that lies on the path, as in
+  `fctx_draw_string`. Text ends at a `\n`.
+- Characters that do not fit are left out: past the ends of an open path, or
+  over the text's own start on a closed one.
+
+```c
+// Once around a square, from its top left corner.
+FPoint square[4] = { FPointI(-48, -48), FPointI(48, -48), FPointI(48, 48), FPointI(-48, 48) };
+fctx_set_offset(&f, center);
+fctx_draw_string_path(&f, "AROUND THE SQUARE", font, square, 4, true,
+                      GTextAlignmentLeft, FTextAnchorBaseline);
+```
+
+Round the corners with [`fpoint_round_corners`](#fpoint_round_corners), as in
+the [recipe](../recipes.md#text-along-a-path): at a sharp one the letters can touch, and overlaps within one fill leave holes. The
+same goes for tight bends. Text that goes all the way round a shape is upside
+down at the bottom.

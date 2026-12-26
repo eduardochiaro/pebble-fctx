@@ -19,12 +19,21 @@ Drawing a whole dial is slow, but between two ticks only the hands change.  Draw
 
 static FrameCache* s_cache;
 
+// False while the window slides in or out: the copy is of the whole screen.
+static bool at_rest(const Layer* layer) {
+    GPoint origin = layer_get_frame(window_get_root_layer(layer_get_window(layer))).origin;
+    return origin.x == 0 && origin.y == 0;
+}
+
 static void update(Layer* layer, GContext* ctx) {
-    if (!frame_cache_draw(s_cache, ctx)) {
-        // No copy yet, or no room for one: draw it all, then try to keep it.
+    if (!at_rest(layer) || !frame_cache_draw(s_cache, ctx)) {
+        // Sliding, no copy yet, or no room for one: draw it all, then try to
+        // keep it.
         draw_dial(ctx);
-        frame_cache_destroy(s_cache);
-        s_cache = frame_cache_create(ctx, 4000); // leave 4000 bytes of heap
+        if (at_rest(layer)) {
+            frame_cache_destroy(s_cache);
+            s_cache = frame_cache_create(ctx, 4000); // leave 4000 bytes of heap
+        }
     }
     draw_hands(ctx);
 }

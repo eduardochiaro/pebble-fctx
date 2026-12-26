@@ -7,7 +7,7 @@
     "vendor": "mkdir -p vendor && npm pack ../pebble-fctx --pack-destination vendor"
   },
   "dependencies": {
-    "@pblkit/pebble-fctx": "file:vendor/pblkit-pebble-fctx-2.0.0.tgz"
+    "@pblkit/pebble-fctx": "file:vendor/pblkit-pebble-fctx-2.1.0.tgz"
   },
   "pebble": {
     "displayName": "fctx test",

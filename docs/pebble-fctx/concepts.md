@@ -155,6 +155,6 @@ The color bias is ignored. Pick colors with `PBL_IF_COLOR_ELSE` where a
 pattern would read badly, such as small text.
 
 <p class="screens">
-<img src="images/color-rect-recipe-progress-ring.png" alt="Progress ring in color">
-<img src="images/bw-rect-recipe-progress-ring.png" alt="The same ring on black and white, track dithered">
+<span><img src="images/color-rect-recipe-progress-ring.png" alt="Progress ring in color"><br>basalt</span>
+<span><img src="images/bw-rect-recipe-progress-ring.png" alt="The same ring on black and white, track dithered"><br>aplite, diorite, flint</span>
 </p>

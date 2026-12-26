@@ -2,7 +2,7 @@
 #pragma once
 #include "pebble.h"
 
-#define FCTX_VERSION 0x020001 // 2.0.1
+#define FCTX_VERSION 0x020100 // 2.1.0
 
 // -----------------------------------------------------------------------------
 // Fixed point graphics context.
@@ -51,6 +51,13 @@ static inline GPoint gpoint_add(GPoint a, GPoint b) {
 
 // The point r from center at a trig angle: 0 at 12 o'clock, clockwise.
 FPoint fpoint_polar(FPoint center, int32_t angle, fixed_t r);
+// Rounds the corners of a line through points, for fctx_draw_string_path or
+// fctx_draw_path. Writes up to FPOINTS_PER_CORNER points for each one into out,
+// which must not be points, and returns how many. Closed joins the last point
+// to the first; an open line keeps its ends. A corner takes up at most half of
+// each side beside it: it is tighter than radius where they are short.
+#define FPOINTS_PER_CORNER 7
+uint32_t fpoint_round_corners(FPoint* out, const FPoint* points, uint32_t num_points, bool closed, fixed_t radius);
 
 typedef struct FSize {
     fixed_t w;
@@ -208,3 +215,10 @@ void fctx_draw_string(FContext* fctx, const char* text, FFont* font, GTextAlignm
 // the circle, where they are spaced as in straight text.
 void fctx_draw_string_arc(FContext* fctx, const char* text, FFont* font, fixed_t r, FTextFace face,
                           GTextAlignment alignment, FTextAnchor anchor);
+// Draws one line of text along the straight segments between points (pixels,
+// fixed point, from the offset; not scaled or rotated). Tops are on the left
+// of the way the points go: out, for a shape drawn clockwise. Closed joins the
+// last point to the first, where the text is then aligned. Letters that do not
+// fit on the path are left out.
+void fctx_draw_string_path(FContext* fctx, const char* text, FFont* font, const FPoint* points, uint32_t num_points,
+                           bool closed, GTextAlignment alignment, FTextAnchor anchor);

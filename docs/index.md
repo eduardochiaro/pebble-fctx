@@ -19,9 +19,11 @@ rectangles, Bézier paths, paths compiled from SVG, and text in any TrueType,
 OpenType or SVG font, at any size and angle.
 
 <p class="screens">
-<img src="pebble-fctx/images/color-rect-recipe-analog-clock.png" alt="Analog clock with tick marks and round-capped hands">
-<img src="pebble-fctx/images/color-round-recipe-progress-ring.png" alt="Progress ring at 70 percent on a round screen">
-<img src="pebble-fctx/images/color-rect-recipe-digital-clock.png" alt="Digital clock, 12:34, with the date under it">
+<span><img src="pebble-fctx/images/color-rect-recipe-analog-clock.png" alt="Analog clock with tick marks and round-capped hands"><br>basalt</span>
+<span><img src="pebble-fctx/images/color-round-recipe-progress-ring.png" alt="Progress ring at 70 percent on a round screen"><br>chalk</span>
+<span><img src="pebble-fctx/images/color-rect-recipe-digital-clock.png" alt="Digital clock, 12:34, with the date under it"><br>basalt</span>
+<span><img src="pebble-fctx/images/color-emery-recipe-svg-icon.png" alt="Heart icons at three sizes and angles on a larger rectangular screen"><br>emery</span>
+<span><img src="pebble-fctx/images/color-gabbro-recipe-curved-text.png" alt="FRIDAY and 18 DECEMBER curved along the edge of a larger round screen"><br>gabbro</span>
 </p>
 
     pebble package install @pblkit/pebble-fctx
