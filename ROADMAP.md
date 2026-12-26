@@ -1,32 +1,34 @@
-# 2.1
+# Released: 2.1
 
-The plan for the release after 2.0, no date yet. Three parts:
+Published on December 26, 2026:
 
-1. **The repository**, now `pblkit`, becomes a home for several packages, with its documentation reorganized to match.
-2. **A new package**, `pebble-frame-cache`.
-3. **Additions to `pebble-fctx`.**
+| Package | Version | What |
+|---|---|---|
+| `@pblkit/pebble-fctx` | 2.1.0 | The drawing library: adds text along a path, `fctx_draw_string_path`, and rounded corners, `fpoint_round_corners` |
+| `@pblkit/pebble-frame-cache` | 1.0.0 | New: the screen cache, from the Ultra watchface |
+| `@pblkit/pebble-fctx-compiler` | 2.0.2 | The font and path compiler: new links only |
 
-The code comes from the Ultra watchface, which has its own version of each today. Except for the frame cache, the signatures are proposals: nothing has been built or compiled. Sizes are Ultra's own code on emery, unless they say otherwise.
+With it, the repository became `pblkit`, a home for several packages: detached from the fork network and renamed from `pebble-fctx` on December 24, with a documentation section for each library at [pblkit.com](https://pblkit.com/). The npm names stayed, so no app has to change anything.
+
+# Next
+
+No version or date yet. What was planned for 2.1 and did not make it, and what came up since:
+
+1. **The repository:** its layout, and what is left of the documentation.
+2. **Ultra** switches to `pebble-frame-cache`.
+3. **Additions to `pebble-fctx`.** The code comes from the Ultra watchface, which has its own version of most of them today. The signatures are proposals: nothing has been built or compiled. Sizes are Ultra's own code on emery, unless they say otherwise.
 
 # The repository
-
-Done on December 24, 2026: detached from the fork network, renamed from `pebble-fctx` to `pblkit` (the npm scope its packages already have), and the documentation moved to [pblkit.com](https://pblkit.com/). The npm names stay, so no app has to change anything. What is left is the layout and the documentation.
-
-| Package | What |
-|---|---|
-| `@pblkit/pebble-fctx` | The drawing library |
-| `@pblkit/pebble-fctx-compiler` | Its font and path compiler |
-| `@pblkit/pebble-frame-cache` | The screen cache, new: see below |
 
 ## Layout
 
 - The packages move under `packages/`; `docs/` stays at the root.
-- `test/` and `fctx-test/` are fctx's: they move beside they move beside it, and `test/frame_cache.c` beside the frame cache. The stand-in SDK in `test/stub/` is shared.
+- `test/` and `fctx-test/` are fctx's: they move beside it, and `test/frame_cache.c` beside the frame cache. The stand-in SDK in `test/stub/` is shared.
 - Paths to update: the root `package.json` scripts, `test/Makefile`, `test/check-docs.js`, `.github/workflows/test.yml`.
 
 ## Documentation
 
-Each library has a folder in `docs/` and its own section in the menu, under a pblkit home page. Done for both: `docs/pebble-frame-cache/`, and `docs/pebble-fctx/` with redirects from `/fonts.html` and `/migrating.html`, which the packages link to.
+Each library has a folder in `docs/` and its own section in the menu, under a pblkit home page. `/fonts.html` and `/migrating.html` redirect into `docs/pebble-fctx/`: published packages link to them, so keep the redirects.
 
 To add a library:
 
@@ -36,30 +38,22 @@ To add a library:
 
 Left to do:
 
-- The root README lists the packages; each keeps its own README and changelog.
-- Links in the packages (`homepage`, READMEs) to `https://pblkit.com/pebble-fctx/`, once this is live.
+- The root README introduces pblkit and its packages. Today it is still fctx's, with the others in a table; each package keeps its own README and changelog.
+- Links in fctx and the compiler (`homepage`, READMEs) go to `https://pblkit.com/pebble-fctx/`, with their next release.
 
 ## Watch out for
 
-- **The old documentation address is gone:** `eduardochiaro.github.io/pebble-fctx/` is a 404, and the packages published before the rename link to it. Library 2.0.1 and compiler 2.0.2 have the new links: publish them once https://pblkit.com works, without waiting for 2.1.
+- **The old documentation address is gone:** `eduardochiaro.github.io/pebble-fctx/` is a 404, and the versions published before the rename link to it. Library 2.1.0 and compiler 2.0.2 have the new links.
 - **Don't create another repository called `pebble-fctx`** on the account: it would end GitHub's redirects.
-- Moving the packages under `packages/` changes `repository.directory` in each `package.json`, and the changelog links in the compiler's README and `docs/changelog.md`.
-- Versions: the library and compiler are released together, as the library reads what the compiler writes. The frame cache depends on neither and can have its own version, from 1.0.
+- Moving the packages under `packages/` changes `repository.directory` in each `package.json`, and the changelog links in the compiler's README and in `docs/pebble-fctx/changelog.md` and `docs/pebble-frame-cache/changelog.md`.
+- Versions: when the font format changes, the library and compiler are released together, as the library reads what the compiler writes. Otherwise each package has its own version: library 2.1.0 works with any 2.x compiler.
+- Tags: `<package>@<version>`, such as `pebble-frame-cache@1.0.0`, on the commit it was published from, and only for the package that is published. The plain tags, `v1.0.0` to `v2.0.0`, are all fctx's: they stay, and no new ones are added.
 
-# New package: `pebble-frame-cache`
+# Ultra
 
-Written, in `pebble-frame-cache/`, version 1.0.0, not published yet. Documented in `docs/pebble-frame-cache/`, tested in `test/frame_cache.c`, and run on the emulators of all seven watches. It adds one thing to Ultra's code: a picture that would not compress is kept as it is.
-
-Left to do:
-
-- Publish it: `pebble build`, then `npm publish --access public`, as it is a new scoped package.
-- Switch Ultra to it, in place of its `pack`, `unpack`, `save_cache` and `draw_cache`.
+- Switch it to `@pblkit/pebble-frame-cache`, in place of its `pack`, `unpack`, `save_cache` and `draw_cache`.
 
 # Additions to `pebble-fctx`
-
-## Done
-
-- **Text along a path**, `fctx_draw_string_path`: text along any list of points (box, wave, spiral), open or closed. Prototyped on December 19, 2026, added on December 26 with `fpoint_round_corners`, which rounds the corners of a shape. Possible follow-up: text along an SVG path.
 
 ## To add
 
@@ -107,7 +101,7 @@ bool fctx_is_aa_enabled(void);
 - **Memory:** 4 x 4 samples take 4 bits a pixel, about 12 KB for the whole screen instead of 3.4 KB. Too much for aplite except in small rectangles. Without room it falls back to 1 bit, as on color watches.
 - **Code:** the edge plotting and coverage of the color version are reused (they are compiled only for `PBL_COLOR` now). New is painting a partly covered pixel. An app that never turns it on should not link it, as with `fctx_keep_buffer`.
 - **To settle:** gray fills are dither patterns already, so their edges need a rule that doesn't break the pattern. The color bias, ignored on black and white today, could move the threshold.
-- **Tests and docs:** golden images with it on; `docs/concepts.md`, `docs/memory.md` and the API page say these watches have none.
+- **Tests and docs:** golden images with it on; `docs/pebble-fctx/concepts.md`, `docs/pebble-fctx/memory.md` and the API page say these watches have none.
 
 ## Maybe
 
@@ -131,6 +125,10 @@ void fctx_draw_ticks(FContext* fctx, FPoint center, fixed_t r_inner, fixed_t r_o
 ```
 
 `divisions` and not a step angle: a 60th of `TRIG_MAX_ANGLE` is not a whole number, so a step would drift. Handy for any dial, but Ultra would keep its own, whose ticks can also end on a rounded rectangle.
+
+### 7. Text along an SVG path
+
+`fctx_draw_string_path` takes points. A path compiled from SVG would first have to be turned into them, curves flattened.
 
 ## Not planned
 
